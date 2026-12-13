@@ -42,9 +42,8 @@
           <time id="duration">0:00</time>
         </div>
         <div class="row actions">
-          <button id="preview" disabled>Preview audio</button>
           <button id="back" aria-label="Back 10 seconds" disabled>−10 s</button>
-          <button id="play" class="primary" disabled>Play silently</button>
+          <button id="play" class="primary" disabled>Play</button>
           <button id="forward" aria-label="Forward 10 seconds" disabled>+10 s</button>
           <button id="stop" disabled>■ &nbsp;Stop</button>
         </div>
@@ -52,14 +51,15 @@
           <span role="status" id="status">Ready</span>
           <span id="progress"></span>
         </div>
+        <div class="row choices" id="output" role="group" aria-label="Output">
+          <span class="label">Output</span>
+          <button value="preview" aria-pressed="true" disabled>Preview audio</button>
+          <button value="silent" aria-pressed="false" disabled>Silent test</button>
+          <button value="pianoteq" aria-pressed="false" disabled>Pianoteq</button>
+          <button value="usb" aria-pressed="false" aria-describedby="warning" disabled>USB · Bösendorfer</button>
+        </div>
+        <p id="warning">Switching to USB during playback moves keys and pedals immediately.</p>
         <div class="row settings">
-          <label>Output
-            <select id="output">
-              <option value="silent">Silent test</option>
-              <option value="pianoteq">Pianoteq · local</option>
-              <option value="usb">USB · Bösendorfer</option>
-            </select>
-          </label>
           <label>Velocity <output id="force" for="velocity">0.60×</output>
             <input id="velocity" type="range" min="0.1" max="1.5" step="0.05" value="0.6">
           </label>
@@ -67,7 +67,6 @@
             <input id="delay" type="number" min="0" max="1000" step="1" value="500" required>
           </label>
         </div>
-        <p id="warning" hidden>USB playback moves keys and pedals. Check piano mode and volume before playing.</p>
       </div>
     </section>
   </main>

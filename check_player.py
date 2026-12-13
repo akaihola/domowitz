@@ -41,9 +41,20 @@ def main() -> None:
         )
         page.wait_for_function("video.currentTime > 0 && !video.paused && !video.muted")
         assert page.locator("#screen iframe").count() == 0
-        page.click("#stop")
-        page.get_by_role("button", name="Play silently").click()
+        assert page.locator("#output button:visible").count() == 4
+        page.click('#output button[value="silent"]')
         page.wait_for_function("video.currentTime > 0.1 && video.muted")
+        page.wait_for_function("!video.paused")
+        page.click('#output button[value="preview"]')
+        page.wait_for_function(
+            "video.currentTime > 0.1 && !video.muted && !video.paused"
+        )
+        page.click("#play")
+        page.click('#output button[value="silent"]')
+        assert page.evaluate("video.paused")
+        assert len(starts) == 1
+        page.click("#play")
+        page.wait_for_function("!video.paused && video.muted")
         page.click("#full")
         page.wait_for_function("document.fullscreenElement?.id === 'stage'")
         page.click("#forward")
@@ -57,7 +68,21 @@ def main() -> None:
         page.wait_for_function("!video.paused")
         page.click("#stop")
         page.wait_for_function("video.paused && video.currentTime === 0")
-        assert len(starts) == 4, starts
+        assert len(starts) == 5, starts
+        page.click("#full")
+        page.locator("#results button").first.click()
+        page.wait_for_function("!document.querySelector('#output button').disabled")
+        youtube.locator("body").evaluate(
+            '() => parent.postMessage(JSON.stringify({event: "infoDelivery", '
+            'info: {currentTime: 8, playerState: 1}}), "*")'
+        )
+        page.wait_for_function(
+            "document.querySelector('#play').textContent === 'Pause'"
+        )
+        page.click('#output button[value="silent"]')
+        page.wait_for_function("video.currentTime >= 8 && !video.paused && video.muted")
+        assert starts[-1]["time"] == 8
+        page.click("#stop")
         assert all(message["output"] == "silent" for message in starts)
         browser.close()
     print("Preview, silent playback, fullscreen, skips, pause, resume and stop passed.")

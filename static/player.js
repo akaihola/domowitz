@@ -4,15 +4,21 @@ const $ = id => document.getElementById(id);
 const video = $("video");
 const stage = $("stage");
 const statusLine = $("status");
-const controls = ["preview", "play", "back", "forward", "stop", "seek"];
+const controls = ["play", "back", "forward", "stop", "seek"];
+const outputButtons = $("output").querySelectorAll("button");
 const outputs = {
-  silent: {button: "Play silently", label: "Silent", delay: 500},
-  pianoteq: {button: "Play Pianoteq", label: "Pianoteq", delay: 0},
-  usb: {button: "Play on piano", label: "USB", delay: 500}
+  preview: {label: "Preview audio", delay: 0},
+  silent: {label: "Silent", delay: 500},
+  pianoteq: {label: "Pianoteq", delay: 0},
+  usb: {label: "USB", delay: 500}
 };
+let output = "preview";
+let playing = false;
+let localReady = false;
+let previewTime = 0;
+let previewPaused = false;
 let socket;
 let run = 0;
-let mode = "paused";
 let running = false;
 let awaitingMedia = false;
 let scrubbing = null;
@@ -23,13 +29,16 @@ let selection = 0;
 const youtube = "https://www.youtube.com";
 
 function openPreview(item) {
+  previewTime = 0;
+  previewPaused = false;
   embed = document.createElement("iframe");
   embed.title = item.title;
+  embed.dataset.video = item.id;
   embed.allow = "autoplay; encrypted-media; fullscreen";
   embed.referrerPolicy = "strict-origin-when-cross-origin";
   embed.src = youtube + "/embed/" + item.id + "?autoplay=1&playsinline=1&enablejsapi=1&origin=" +
     encodeURIComponent(location.origin);
-  // Subscribe to player errors without running third-party scripts in the MIDI UI.
+  // Keep third-party scripts out of the window that controls MIDI.
   embed.onload = event => {
     event.target.contentWindow?.postMessage(JSON.stringify({event: "listening", id: 1}), youtube);
   };
@@ -39,19 +48,49 @@ function openPreview(item) {
 
 function closePreview() {
   fallback = false;
-  embed?.remove();
+  if (!embed) return;
+  embed.remove();
+  if (localReady) transferTime();
   embed = null;
+}
+
+function transferTime() {
+  if (previewTime > 0 && previewTime < video.duration) video.currentTime = previewTime;
+  previewTime = 0;
 }
 
 window.addEventListener("message", event => {
   if (!embed || event.source !== embed.contentWindow || event.origin !== youtube) return;
   let message;
   try { message = JSON.parse(event.data); } catch { return; }
-  if (message?.event !== "onError" || document.hidden) return;
-  closePreview();
-  statusLine.textContent = "YouTube declined the embed. Opening local preview…";
-  if (video.readyState >= 3) begin("preview");
-  else fallback = true;
+  if (document.hidden || !message) return;
+  if (message.event === "onError") {
+    closePreview();
+    playing = false;
+    labels();
+    if (previewPaused) return;
+    statusLine.textContent = "YouTube declined the embed. Opening local preview…";
+    if (localReady) begin();
+    else fallback = true;
+    return;
+  }
+  if (message.event === "onReady") {
+    embed.contentWindow.postMessage(JSON.stringify({
+      event: "command", func: "addEventListener", args: ["onStateChange"]
+    }), youtube);
+  }
+  const info = message.info;
+  if (info?.videoData?.video_id && info.videoData.video_id !== embed.dataset.video) return;
+  if (Number.isFinite(info?.currentTime) && info.currentTime >= 0) {
+    previewTime = info.currentTime;
+    showTime();
+  }
+  const state = message.event === "onStateChange" ? info : info?.playerState;
+  if ([0, 1, 2].includes(state)) {
+    playing = state === 1;
+    previewPaused = !playing;
+    labels();
+  }
 });
 
 function clock(seconds) {
@@ -120,20 +159,26 @@ function showControls() {
 }
 
 function labels() {
-  const usb = $("output").value === "usb";
-  const playing = mode === "piano";
-  $("play").textContent = playing ? "Pause" : outputs[$("output").value].button;
-  $("preview").textContent = mode === "preview" ? "Pause preview" : "Preview audio";
-  $("output").disabled = playing;
-  $("delay").disabled = playing;
-  $("warning").hidden = !usb;
+  $("play").textContent = playing ? "Pause" : "Play";
+  $("play").disabled = !localReady && !playing;
+  $("delay").disabled = playing || output === "preview";
+  for (const button of outputButtons) {
+    button.setAttribute("aria-pressed", String(button.value === output));
+    button.disabled = !localReady;
+  }
   showControls();
+}
+
+function setOutput(value) {
+  output = value;
+  $("delay").value = outputs[value].delay;
+  labels();
 }
 
 function pause(message = "Paused") {
   ++run;
   awaitingMedia = false;
-  mode = "paused";
+  playing = false;
   scrubbing = null;
   running = false;
   send("stop");
@@ -153,13 +198,13 @@ async function startVideo(token) {
   }
 }
 
-function begin(next) {
+function begin() {
   closePreview();
-  if (document.hidden || !video.src || next === "paused") return;
-  if (next === "piano" && !$("delay").reportValidity()) return;
   pause();
-  mode = next;
-  video.muted = mode === "piano";
+  if (document.hidden || !localReady) return;
+  if (output !== "preview" && !$("delay").reportValidity()) return;
+  playing = true;
+  video.muted = output !== "preview";
   labels();
   if (video.ended) video.currentTime = 0;
   awaitingMedia = true;
@@ -173,26 +218,31 @@ function whenReady() {
     return;
   }
   awaitingMedia = false;
-  if (mode === "preview") {
+  if (output === "preview") {
     statusLine.textContent = "Preview · video sound only";
     startVideo(run);
   } else {
     statusLine.textContent = "Preparing piano notes…";
     send("play", {time: video.currentTime, delay: +$("delay").value / 1000,
-                  output: $("output").value});
+                  output});
   }
 }
 
-function seekTo(target, resume = mode) {
+function position() {
+  return embed ? previewTime : video.currentTime;
+}
+
+function seekTo(target, resume = playing) {
+  closePreview();
   pause();
   video.currentTime = Math.max(0, Math.min(target, video.duration));
-  if (target < video.duration) begin(resume);
+  if (resume && target < video.duration) begin();
 }
 
 function showTime() {
   if (scrubbing !== null) return;
-  $("position").textContent = clock(video.currentTime);
-  $("seek").value = video.currentTime;
+  $("position").textContent = clock(position());
+  $("seek").value = position();
 }
 
 function receive(data) {
@@ -212,11 +262,11 @@ function receive(data) {
       statusLine.textContent = "Starting Pianoteq…";
       break;
     case "meter":
-      statusLine.textContent = outputs[$("output").value].label +
+      statusLine.textContent = outputs[output].label +
         " · " + data.count + " notes";
       break;
     case "buffer":
-      begin("piano");
+      begin();
       break;
     case "end":
       pause("End of recording");
@@ -232,9 +282,8 @@ async function select(item) {
   pause("Preparing local playback…");
   const token = ++selection;
   for (const id of controls) $(id).disabled = true;
-  $("output").value = "silent";
-  $("delay").value = outputs.silent.delay;
-  labels();
+  localReady = false;
+  setOutput("preview");
   $("title").textContent = item.title;
   $("cover").hidden = false;
   $("hint").textContent = "Preparing local playback…";
@@ -264,6 +313,7 @@ async function select(item) {
   };
   ws.onclose = () => {
     if (ws !== socket) return;
+    localReady = false;
     fallback = false;
     pause(error || "Disconnected. Select the recording again.");
     $("hint").textContent = "Recording unavailable";
@@ -273,15 +323,19 @@ async function select(item) {
 }
 
 video.oncanplay = () => {
-  if (!$("cover").hidden) {
+  if (socket?.readyState !== WebSocket.OPEN || !video.src) return;
+  if (!localReady) {
+    localReady = true;
+    if (!embed) transferTime();
     $("cover").hidden = true;
     $("duration").textContent = clock(video.duration);
     $("seek").max = video.duration;
     for (const id of controls) $(id).disabled = false;
-    statusLine.textContent = embed ? "Local playback ready · starts at 0:00" : "Ready";
+    labels();
+    statusLine.textContent = embed ? "YouTube preview · local playback ready" : "Ready";
     $("progress").textContent ||= "Transcribing…";
   }
-  if (fallback) begin("preview");
+  if (fallback) begin();
   whenReady();
 };
 video.onseeked = () => {
@@ -295,33 +349,44 @@ video.onpause = () => {
   if (running && video.paused && !video.ended) pause();
 };
 video.onwaiting = () => {
-  if (running) begin(mode);
+  if (running) begin();
 };
 video.onerror = () => pause("Video failed to load. Select another performance.");
-$("play").onclick = () => mode === "piano" ? pause() : begin("piano");
-$("preview").onclick = () => mode === "preview" ? pause() : begin("preview");
+$("play").onclick = () => {
+  if (playing) {
+    closePreview();
+    pause();
+  } else begin();
+};
 $("stop").onclick = () => {
   closePreview();
+  previewTime = 0;
   pause("Stopped");
   if (video.src) video.currentTime = 0;
 };
-$("back").onclick = () => seekTo(video.currentTime - 10);
-$("forward").onclick = () => seekTo(video.currentTime + 10);
+$("back").onclick = () => seekTo(position() - 10);
+$("forward").onclick = () => seekTo(position() + 10);
 $("seek").oninput = event => {
   if (scrubbing === null) {
-    const previous = mode;
+    const previous = playing;
+    closePreview();
     pause();
     scrubbing = previous;
   }
   $("position").textContent = clock(+event.target.value);
 };
-$("seek").onchange = event => seekTo(+event.target.value, scrubbing || "paused");
-$("output").onchange = () => {
-  $("delay").value = outputs[$("output").value].delay;
-  labels();
-};
+$("seek").onchange = event => seekTo(+event.target.value, scrubbing ?? playing);
+for (const button of outputButtons) {
+  button.onclick = () => {
+    if (output === button.value && !embed) return;
+    closePreview();
+    setOutput(button.value);
+    if (playing) begin();
+    else pause();
+  };
+}
 $("delay").oninput = () => {
-  if ($("delay").validity.valid) outputs[$("output").value].delay = +$("delay").value;
+  if ($("delay").validity.valid) outputs[output].delay = +$("delay").value;
 };
 $("velocity").oninput = event => { $("force").value = Number(event.target.value).toFixed(2) + "×"; };
 $("full").onclick = async () => {
@@ -333,10 +398,11 @@ for (const name of ["pointermove", "pointerdown", "keydown"]) stage.addEventList
 document.onvisibilitychange = () => {
   if (document.hidden) {
     closePreview();
-    if (mode !== "paused") pause();
+    if (playing) pause();
   }
 };
 window.onpagehide = () => { closePreview(); pause(); socket?.close(); };
 setInterval(() => {
-  if (mode === "piano") send(running ? "clock" : "waiting", {time: video.currentTime});
+  if (playing && output !== "preview") send(running ? "clock" : "waiting", {time: video.currentTime});
 }, 40);
+labels();
