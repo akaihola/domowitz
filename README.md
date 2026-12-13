@@ -39,7 +39,7 @@ The first switch uses YouTube’s last reported position, or zero if none arrive
 An ad or a different cut can affect this handoff. Further switches use the local video clock.
 
 During MIDI playback, you hear the recording between piano passages, including speech and applause.
-Played notes and sustain mute it until 120 ms after release. The picture determines when the sound switches.
+Played notes and sustain mute it until half a second after release. The picture determines when the sound switches.
 **Silent test** simulates these changes without sending notes. You can still hear the recording during rests.
 
 <details>

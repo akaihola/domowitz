@@ -245,17 +245,21 @@ def main() -> None:
               video.currentTime = t + .55;
               updateSound();
               const during = video.muted;
-              receive({type:"meter", count:8, sounding:false, at:t + .6});
-              receive({type:"meter", count:9, sounding:true, at:t + .68});
-              video.currentTime = t + .75;
+              // Kissin, Op. 39 at 1:31 and 1:37. Sample inside each rest.
+              const rests = [];
+              for (const [offset, gap] of [[.6, .275], [1, .255]]) {
+                receive({type:"meter", count:8, sounding:false, at:t + offset});
+                receive({type:"meter", count:9, sounding:true, at:t + offset + gap});
+                video.currentTime = t + offset + .18;
+                updateSound();
+                rests.push(video.muted);
+              }
+              receive({type:"meter", count:10, sounding:false, at:t + 1.3});
+              video.currentTime = t + 1.85;
               updateSound();
-              const bridged = video.muted;
-              receive({type:"meter", count:9, sounding:false, at:t + .76});
-              video.currentTime = t + .9;
-              updateSound();
-              return [before, during, bridged, video.muted];
+              return [before, during, ...rests, video.muted];
             }""")
-        ) == [False, True, True, False]
+        ) == [False, True, True, True, False]
         page.locator("#results button").first.click()
         page.locator("#version").wait_for(state="visible")
         youtube.locator("body").evaluate(

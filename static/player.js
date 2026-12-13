@@ -23,6 +23,7 @@ let socket;
 let run = 0;
 let running = false;
 // MIDI leads video. Apply its transitions only when the picture reaches them.
+const releaseHold = 0.5; // seconds of video time
 let changes = [];
 let lastSound;
 function updateSound() {
@@ -42,7 +43,7 @@ function reportSound({sounding, at}) {
   if (sounding && changes.at(-1)?.sounding === false && changes.at(-1).at >= at) {
     changes.pop();
   }
-  changes.push({sounding, at: releasing ? at + 0.12 : at});
+  changes.push({sounding, at: releasing ? at + releaseHold : at});
   updateSound();
 }
 let awaitingMedia = false;
