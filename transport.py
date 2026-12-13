@@ -35,10 +35,17 @@ class Score:
         )
 
 
+class VideoStall(ValueError):
+    """The video stopped advancing past the last acknowledged position."""
+
+
 class Playback:
     def __init__(self, command: dict):
-        self.run = command["run"]
+        self.run = int(command["run"])
         self.destination = command["output"]
+        if self.destination not in ("usb", "silent", "pianoteq"):
+            message = "Unknown output"
+            raise ValueError(message)
         self.start = float(command["time"])
         self.delay = float(command["delay"])
         self.velocity = float(command["velocity"])
@@ -48,13 +55,27 @@ class Playback:
         self.position = self.start
         self.anchor = 0.0
         self.last_progress = 0.0
+        self.last_sample = 0.0
+        self.offset = 0.0
+        self.sample_gap = 0.0
+        self.loop_gap = 0.0
+        self.go_at = 0.0
+        self.first_advance = None
+        self.strikes = 0
+        self.rebuffer = command.get("rebuffer") is True
 
     def sync(self, position: float, now: float) -> None:
-        if not self.anchor or position == self.position:
-            # Unchanged samples belong to the stall watchdog, not the jump check.
+        if not self.anchor:
             return
-        expected = self.position + now - self.anchor
-        if not abs(position - expected) < 0.15:
+        self.sample_gap = now - (self.last_sample or self.anchor)
+        self.last_sample = now
+        self.offset = position - (self.position + now - self.anchor)
+        if position == self.position:
+            # Unchanged samples belong to the stall watchdog.
+            return
+        if self.first_advance is None and position > self.position:
+            self.first_advance = now - self.go_at
+        if not abs(self.offset) < 0.15:
             message = "Video jumped. Press Play to resynchronize."
             raise ValueError(message)
         if position > self.position:
@@ -65,11 +86,12 @@ class Playback:
     def due(self, now: float) -> float:
         if now - self.last_progress > 0.25:
             message = "Video stopped advancing. Press Play to resynchronize."
-            raise ValueError(message)
+            raise VideoStall(message)
         return self.position + now - self.anchor + self.delay
 
     async def play(self, score: Score, notify, local_send=None) -> None:
-        while not score.ready(self.start, self.start + self.delay + 0.5):
+        lead = 2.5 if self.rebuffer else 0.5
+        while not score.ready(self.start, self.start + self.delay + lead):
             await asyncio.sleep(0.03)
         if self.start >= score.duration:
             await notify("end")
@@ -77,14 +99,16 @@ class Playback:
         with output(self.destination, self.start, local_send) as piano:
             self.anchor = time.monotonic() + self.delay
             self.last_progress = self.anchor
-            started = False
+            previous = time.monotonic()
             last_update = 0
             while True:
                 now = time.monotonic()
+                self.loop_gap = max(self.loop_gap, now - previous)
+                previous = now
                 until = self.due(now)
-                if not started and now >= self.anchor:
+                if not self.go_at and now >= self.anchor:
+                    self.go_at = now
                     await notify("go")
-                    started = True
                 if not score.ready(until, until + 0.08):
                     break
                 if not 0.1 <= self.velocity <= 1.5:
@@ -92,8 +116,9 @@ class Playback:
                     raise ValueError(message)
                 target = min(until, score.duration - 0.0001)
                 piano.advance(score.parts, target, self.velocity)
+                self.strikes = piano.strikes
                 if now - last_update > 0.2:
                     await notify("meter", count=piano.strikes)
                     last_update = now
                 await asyncio.sleep(0.004)
-        await notify("buffer")
+        await notify("buffer", at=until)

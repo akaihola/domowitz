@@ -22,6 +22,7 @@ let socket;
 let run = 0;
 let running = false;
 let awaitingMedia = false;
+let rebuffer = false;
 let scrubbing = null;
 let idleTimer;
 let embed;
@@ -70,6 +71,7 @@ window.addEventListener("message", event => {
   try { message = JSON.parse(event.data); } catch { return; }
   if (document.hidden || !message) return;
   if (message.event === "onError") {
+    mediaEvent("embed_error");
     closePreview();
     playing = false;
     labels();
@@ -160,12 +162,20 @@ function send(type, fields = {}) {
   }
 }
 
+function mediaEvent(event) {
+  send("media", {event, time: position(), ready: video.readyState, code: video.error?.code || 0});
+}
+
+for (const name of ["playing", "pause", "seeking", "seeked", "canplay", "waiting", "error"]) {
+  video.addEventListener(name, () => mediaEvent(name));
+}
+
 function prioritizePreview() {
   if (!embed && !(playing && output === "preview")) return;
   const time = position();
   if (socket?.readyState === WebSocket.OPEN && Math.floor(time) !== previewSecond) {
     previewSecond = Math.floor(time);
-    send("seek", {time});
+    send("seek", {time, preview: true});
   }
 }
 
@@ -211,18 +221,20 @@ async function startVideo(token) {
     await video.play();
     if (token !== run) return;
     running = true;
+    if (output !== "preview") send("clock", {time: video.currentTime});
     showControls();
   } catch {
     if (token === run) pause("Video could not start. Press Play again.");
   }
 }
 
-function begin() {
+function begin(bufferAt = null) {
   closePreview();
   pause();
   if (document.hidden || !localReady) return;
   if (output !== "preview" && !$("delay").reportValidity()) return;
   playing = true;
+  rebuffer = bufferAt !== null;
   video.muted = output !== "preview";
   labels();
   if (video.ended) video.currentTime = 0;
@@ -241,9 +253,10 @@ function whenReady() {
     statusLine.textContent = "Preview · video sound only";
     startVideo(run);
   } else {
-    statusLine.textContent = "Preparing piano notes…";
+    statusLine.textContent = (rebuffer ? "Buffering notes at " : "Preparing notes at ") +
+      clock(video.currentTime) + "…";
     send("play", {time: video.currentTime, delay: +$("delay").value / 1000,
-                  output, enhanced});
+                  output, enhanced, rebuffer});
   }
 }
 
@@ -355,7 +368,7 @@ function receive(data) {
         " · " + data.count + " notes";
       break;
     case "buffer":
-      begin();
+      begin(data.at);
       break;
     case "end":
       pause("End of recording");
@@ -480,6 +493,7 @@ $("seek").onchange = event => seekTo(+event.target.value, scrubbing ?? playing);
 for (const button of outputButtons) {
   button.onclick = () => {
     if (output === button.value && !embed) return;
+    mediaEvent("switch");
     closePreview();
     setOutput(button.value);
     if (playing) begin();
@@ -498,6 +512,7 @@ document.onfullscreenchange = showControls;
 for (const name of ["pointermove", "pointerdown", "keydown"]) stage.addEventListener(name, showControls);
 document.onvisibilitychange = () => {
   if (document.hidden) {
+    mediaEvent("hidden");
     closePreview();
     if (playing) pause();
   }

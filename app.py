@@ -18,7 +18,7 @@ from enhancement import Enhancement
 from piano import ReleaseError
 from recordings import Recordings
 from score import RATE, load_model, transcribe
-from transport import Playback, Score
+from transport import Playback, Score, VideoStall
 
 LOG = logging.getLogger("domowitz")
 HOST = "127.0.0.1"
@@ -69,10 +69,16 @@ class Session:
         self.resources = AsyncExitStack()
         self.instrument: pianoteq.Pianoteq | None = None
 
-    async def interrupt(self, message: str) -> None:
+    async def interrupt(self, reason: str, message: str) -> None:
         player = self.player
         if not player:
             return
+        LOG.warning(
+            "%s run=%d fault=%s",
+            self.tag,
+            player.run,
+            reason,
+        )
         await cancel(self.task)
         self.task = None
         self.player = None
@@ -81,7 +87,27 @@ class Session:
         )
 
     async def perform(self, player: Playback, enhanced: bool = False) -> None:
+        started = time.monotonic()
+        tag = f"{self.tag} run={player.run} output={player.destination}"
+        LOG.info(
+            "%s play at=%.3f delay=%.3f velocity=%.2f enhanced=%s rebuffer=%s",
+            tag,
+            player.start,
+            player.delay,
+            player.velocity,
+            enhanced,
+            player.rebuffer,
+        )
+
         async def notify(kind: str, **fields):
+            if kind in ("go", "buffer", "starting", "end"):
+                LOG.info(
+                    "%s %s at=%.3f elapsed=%.3f",
+                    tag,
+                    kind,
+                    fields.get("at", player.position),
+                    time.monotonic() - started,
+                )
             await self.ws.send_json({"type": kind, "run": player.run, **fields})
 
         try:
@@ -101,6 +127,10 @@ class Session:
                 send = self.instrument.send
             await player.play(score, notify, send)
         except (ValueError, OSError) as exc:
+            reason = "stall" if isinstance(exc, VideoStall) else type(exc).__name__
+            LOG.warning(
+                "%s fault=%s errno=%s", tag, reason, getattr(exc, "errno", None)
+            )
             if player.destination == "pianoteq" and isinstance(exc, OSError):
                 # If release itself failed, ending the synth silences held notes.
                 self.instrument = None
@@ -111,6 +141,20 @@ class Session:
                 await notify("error", message=str(exc))
         finally:
             self.player = None
+            now = time.monotonic()
+            LOG.info(
+                "%s finished at=%.3f notes=%d elapsed=%.3f first_advance=%.3f "
+                "offset=%+.3f sample_gap=%.3f clock_age=%.3f max_loop_gap=%.3f",
+                tag,
+                player.position,
+                player.strikes,
+                now - started,
+                player.first_advance or 0,
+                player.offset,
+                player.sample_gap,
+                now - (player.last_sample or player.go_at or now),
+                player.loop_gap,
+            )
 
     async def commands(self) -> None:
         try:
@@ -120,13 +164,42 @@ class Session:
                 except TimeoutError:
                     # A run can finish while receive is already waiting.
                     if self.player:
-                        await self.interrupt("Video clock lost. Press Play to resume.")
+                        await self.interrupt(
+                            "clock_timeout", "Video clock lost. Press Play to resume."
+                        )
                     continue
                 if msg.type != WSMsgType.TEXT:
                     return
                 command = msg.json()
                 action = command["type"]
-                if action in ("play", "stop"):
+                if action == "media":
+                    event = command.get("event")
+                    if event in (
+                        "waiting",
+                        "playing",
+                        "pause",
+                        "error",
+                        "hidden",
+                        "seeking",
+                        "seeked",
+                        "canplay",
+                        "switch",
+                        "embed_error",
+                    ):
+                        LOG.info(
+                            "%s run=%d browser=%s at=%.3f ready=%d media_error=%d",
+                            self.tag,
+                            int(command["run"]),
+                            event,
+                            float(command["time"]),
+                            int(command["ready"]),
+                            int(command["code"]),
+                        )
+                elif action in ("play", "stop"):
+                    if self.player:
+                        LOG.info(
+                            "%s run=%d command=%s", self.tag, self.player.run, action
+                        )
                     await cancel(self.task)
                     self.task = None
                     self.player = None
@@ -137,13 +210,15 @@ class Session:
                         )
                 elif action == "seek":
                     self.score.priority = int(float(command["time"]))
+                    if not command.get("preview"):
+                        LOG.info("%s seek at=%.3f", self.tag, float(command["time"]))
                 elif self.player and self.player.run == command["run"]:
                     self.player.velocity = float(command["velocity"])
                     if action == "clock":
                         try:
                             self.player.sync(float(command["time"]), time.monotonic())
                         except ValueError as exc:
-                            await self.interrupt(str(exc))
+                            await self.interrupt("jump", str(exc))
         finally:
             try:
                 await cancel(self.task)
@@ -176,8 +251,17 @@ class Server:
         return web.FileResponse(path)
 
     async def prepare(self, session: Session, identifier: str, path: Path) -> None:
-        if not path.is_file():
+        started = time.monotonic()
+        cached = path.is_file()
+        LOG.info(
+            "%s open cached=%s converted=%d",
+            session.tag,
+            cached,
+            len(session.score.parts),
+        )
+        if not cached:
             await media.download(identifier, path)
+        LOG.info("%s video_ready elapsed=%.3f", session.tag, time.monotonic() - started)
         url = "/media/" + secrets.token_hex(16)
         self.files[url] = path
         await session.ws.send_json({"type": "video", "url": url})
@@ -195,6 +279,12 @@ class Server:
             path.unlink(missing_ok=True)
             raise
         score.duration = len(audio) / RATE
+        LOG.info(
+            "%s decoded duration=%.3f elapsed=%.3f",
+            session.tag,
+            score.duration,
+            time.monotonic() - started,
+        )
         total = math.ceil(score.duration)
         loop = asyncio.get_running_loop()
         while len(score.parts) < total:
@@ -202,10 +292,21 @@ class Server:
             index = score.priority % total
             while index in score.parts:
                 index = (index + 1) % total
-            part = await loop.run_in_executor(
-                self.worker, transcribe, self.model, audio, index
+            queued = time.monotonic()
+            part, began = await loop.run_in_executor(
+                self.worker, self.convert, audio, index
             )
             score.add_window(index, part)
+            LOG.info(
+                "%s converted start=%d queue=%.3f elapsed=%.3f priority=%d done=%d/%d",
+                session.tag,
+                index,
+                began - queued,
+                time.monotonic() - began,
+                score.priority,
+                len(score.parts),
+                total,
+            )
             await session.ws.send_json(
                 {
                     "type": "progress",
@@ -213,6 +314,10 @@ class Server:
                     "total": total,
                 }
             )
+
+    def convert(self, audio, index):
+        began = time.monotonic()
+        return transcribe(self.model, audio, index), began
 
     async def connect(self, request: web.Request):
         identifier = request.match_info["identifier"]
@@ -230,9 +335,11 @@ class Server:
             await ws.close()
             return ws
         self.active = ws
+        tag = f"video={identifier}"
         try:
             path, score = self.recordings.select(identifier)
             session = Session(ws, score, identifier)
+            tag = session.tag
             commands = asyncio.create_task(session.commands())
             prepare = asyncio.create_task(self.prepare(session, identifier, path))
             try:
@@ -251,13 +358,28 @@ class Server:
                 # A failed command must never orphan an in-flight download.
                 commands.cancel()
                 prepare.cancel()
-                await asyncio.gather(commands, prepare, return_exceptions=True)
+                results = await asyncio.gather(
+                    commands, prepare, return_exceptions=True
+                )
+                for name, result in zip(
+                    ("commands", "conversion"), results, strict=True
+                ):
+                    if isinstance(result, Exception):
+                        LOG.error(
+                            "%s failed=%s reason=%s", tag, name, type(result).__name__
+                        )
         except (ValueError, OSError, TimeoutError, KeyError) as exc:
             if not ws.closed:
                 await ws.send_json(
                     {"type": "error", "message": str(exc) or "Connection timed out."}
                 )
         finally:
+            LOG.info(
+                "%s close code=%s error=%s",
+                tag,
+                ws.close_code,
+                type(ws.exception()).__name__ if ws.exception() else "-",
+            )
             self.enhancements.clear()
             self.files.clear()
             self.active = None
@@ -292,8 +414,9 @@ def stop_server(_signum, _frame):
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     with ThreadPoolExecutor(max_workers=1) as worker:
         server = Server(worker, load_model())
         for sig in (signal.SIGHUP, signal.SIGQUIT, signal.SIGTSTP):
             signal.signal(sig, stop_server)
-        web.run_app(application(server), host=HOST, port=PORT)
+        web.run_app(application(server), host=HOST, port=PORT, access_log=None)

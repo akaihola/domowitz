@@ -1,6 +1,7 @@
 """Drive the real WebSocket and USB writer against a regular temporary file."""
 
 import asyncio
+import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 
@@ -185,7 +186,10 @@ def test_cache_evicts_old_files_and_scores(tmp_path):
     dict(failure="stopped advancing"),
     dict(failure="clock lost"),
 )
-def test_clock_error_preserves_conversion_and_replay(monkeypatch, tmp_path, failure):
+def test_clock_error_preserves_conversion_and_replay(
+    monkeypatch, tmp_path, failure, caplog
+):
+    caplog.set_level(logging.INFO, logger="domowitz")
     device = tmp_path / "fake-midi"
     device.touch()
     monkeypatch.setattr("piano.piano_device", lambda: device)
@@ -217,6 +221,18 @@ def test_clock_error_preserves_conversion_and_replay(monkeypatch, tmp_path, fail
             async with TestClient(TestServer(app.application(server))) as client:
                 ws = await client.ws_connect(SESSION, headers=HEADERS)
                 await ready.wait()
+                await ws.send_json(
+                    {
+                        "type": "media",
+                        "event": "waiting",
+                        "time": 0.1,
+                        "run": 1,
+                        "ready": 2,
+                        "code": 0,
+                        "title": "not for logs",
+                    }
+                )
+                await ws.send_json({"type": "media", "event": "not for logs"})
                 play = {
                     "type": "play",
                     "run": 1,
@@ -251,3 +267,13 @@ def test_clock_error_preserves_conversion_and_replay(monkeypatch, tmp_path, fail
                 await ws.close()
 
     asyncio.run(asyncio.wait_for(check(), timeout=5))
+    reason = {
+        "jumped": "jump",
+        "stopped advancing": "stall",
+        "clock lost": "clock_timeout",
+    }
+    assert "session=" in caplog.text
+    assert "video=bVBvn7Ql9NY run=1 browser=waiting" in caplog.text
+    assert f"fault={reason[failure]}" in caplog.text
+    assert "offset=" in caplog.text
+    assert "not for logs" not in caplog.text
