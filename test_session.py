@@ -140,7 +140,7 @@ def test_revisit_resumes_then_reuses_finished_recording(monkeypatch, tmp_path):
 
         async def send_json(self, data, *_args, **_kwargs):
             self.messages.append(data)
-            if data.get("done") == 1 and len(decodes) == 1 and len(downloads) == 1:
+            if data.get("done") == 5 and len(decodes) == 1 and len(downloads) == 1:
                 raise asyncio.CancelledError
 
     async def visit(server, identifier):
@@ -155,14 +155,14 @@ def test_revisit_resumes_then_reuses_finished_recording(monkeypatch, tmp_path):
             server.recordings = app.Recordings(tmp_path)
             with pytest.raises(asyncio.CancelledError):
                 await visit(server, "aaaaaaaaaaa")
-            assert await visit(server, "bbbbbbbbbbb") == [1, 2]
-            assert await visit(server, "aaaaaaaaaaa") == [1, 2]
-            assert await visit(server, "aaaaaaaaaaa") == [2]
+            assert await visit(server, "bbbbbbbbbbb") == [5, 9]
+            assert await visit(server, "aaaaaaaaaaa") == [5, 9]
+            assert await visit(server, "aaaaaaaaaaa") == [9]
 
     asyncio.run(check())
     assert downloads == ["aaaaaaaaaaa", "bbbbbbbbbbb"]
     assert len(decodes) == 3
-    assert windows == [0, 0, 1, 1]
+    assert windows == [0, 0, 5, 5]
 
 
 def test_cache_evicts_old_files_and_scores(tmp_path):

@@ -10,8 +10,8 @@ def test_repeat_across_window_and_clock_correction():
     sent = []
     piano = Piano(sent.append, 4)
     parts = {
-        0: Part([Strike(4.99, 60, 90, 5.2)], bytes(500)),
-        1: Part([Strike(5.01, 60, 100, 5.4)], bytes(500)),
+        4: Part([Strike(4.99, 60, 90, 5.2)], bytes(500)),
+        5: Part([Strike(5.01, 60, 100, 5.4)], bytes(500)),
     }
     for time in (4.99, 5.01, 5.0, 5.01, 5.25):
         piano.advance(parts, time, 1.5)
@@ -25,7 +25,7 @@ def test_seek_restores_sustain_without_restriking_and_stop_releases():
     sent = []
     piano = Piano(sent.append, 2)
     notes = [Strike(1, 62, 55, 3), Strike(2, 60, 100, 3)]
-    piano.advance({0: Part(notes, bytes([1]) * 500)}, 2, 0.6)
+    piano.advance({2: Part(notes, bytes([1]) * 500)}, 2, 0.6)
     piano.release()
     assert sent == [
         b"\xb0@\x7f",

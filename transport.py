@@ -1,11 +1,12 @@
 """Keep one run aligned to the browser, including the piano's input delay."""
 
 import asyncio
+import math
 import time
 from dataclasses import dataclass, field
 
 from piano import output
-from score import PART, Part
+from score import WINDOW, Part
 
 
 @dataclass
@@ -14,14 +15,23 @@ class Score:
     duration: float = 0
     priority: int = 0
 
+    def add_window(self, start: int, window: Part) -> None:
+        """Index whole seconds so a pass can start at any requested second."""
+        # Backfilling an earlier gap must not change notes already in playback.
+        for second in range(start, min(start + WINDOW, math.ceil(self.duration))):
+            if second not in self.parts:
+                frame = (second - start) * 100
+                notes = [n for n in window.notes if second <= n.at < second + 1]
+                self.parts[second] = Part(notes, window.sustain[frame : frame + 100])
+
     def ready(self, start: float, end: float) -> bool:
-        self.priority = int(start // PART)
+        self.priority = int(start)
         if not self.duration:
             return False
         return all(
             i in self.parts
-            for i in range(self.priority, int(end // PART) + 1)
-            if i * PART < self.duration
+            for i in range(self.priority, int(end) + 1)
+            if i < self.duration
         )
 
 

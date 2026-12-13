@@ -28,10 +28,10 @@ def test_compensation_counts_in_and_stops_on_stall():
 
 def test_seek_changes_priority_and_waits_for_both_sides_of_boundary():
     score = Score(duration=55)
-    score.parts[8] = Part([], bytes(500))
+    score.parts[44] = Part([], bytes(500))
     assert not score.ready(44.9, 45.9)
-    assert score.priority == 8
-    score.parts[9] = Part([], bytes(500))
+    assert score.priority == 44
+    score.parts[45] = Part([], bytes(500))
     assert score.ready(44.9, 45.9)
 
 
@@ -40,7 +40,8 @@ def test_cancel_during_count_in_releases_keys(monkeypatch):
     monkeypatch.setattr("piano.Piano.release", lambda self: released.extend(self.held))
 
     async def check():
-        score = Score({0: Part([Strike(0, 60, 55, 1)], bytes(500))}, duration=4)
+        score = Score(duration=4)
+        score.add_window(0, Part([Strike(0, 60, 55, 1)], bytes(500)))
         ready = asyncio.Event()
 
         async def meter(kind, count):
@@ -62,3 +63,17 @@ def test_extract_ids_without_following_arbitrary_urls():
     assert video_id("https://youtu.be/bVBvn7Ql9NY?t=12") == "bVBvn7Ql9NY"
     assert video_id("https://www.youtube.com/watch?v=bVBvn7Ql9NY") == "bVBvn7Ql9NY"
     assert video_id("https://example.com/watch?v=bVBvn7Ql9NY") is None
+
+
+def test_one_window_covers_handoff_and_keeps_first_result_on_overlap():
+    score = Score(duration=18.3)
+    assert not score.ready(14.2, 15.2)
+    assert score.priority == 14
+    strike = Strike(15.1, 66, 75, 16.3)
+    score.add_window(score.priority, Part([strike], bytes(100) + bytes([1]) * 400))
+    assert score.ready(14.2, 15.2)
+    assert score.parts[14].sustain == bytes(100)
+    assert score.parts[15].sustain == bytes([1]) * 100
+    score.add_window(12, Part([], bytes(500)))
+    assert score.parts[15].notes == [strike]
+    assert set(score.parts) == set(range(12, 19))

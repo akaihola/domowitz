@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from textwrap import dedent
 
-from score import PART, Part, Strike
+from score import Part, Strike
 from transport import Score
 
 ROOT = Path(__file__).parent
@@ -86,7 +86,7 @@ def revised_score(job: Path, digest: str, original: Score) -> Score:
             and 1 <= velocity <= 127
         ):
             raise ValueError(invalid)
-        score.parts[int(at // PART)].notes.append(Strike(at, key, velocity, end))
+        score.parts[int(at)].notes.append(Strike(at, key, velocity, end))
     for part in score.parts.values():
         part.notes.sort()
     # Bound bursts from generated data before they can block MIDI releases.

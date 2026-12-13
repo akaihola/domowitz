@@ -17,7 +17,7 @@ import pianoteq
 from enhancement import Enhancement
 from piano import ReleaseError
 from recordings import Recordings
-from score import PART, RATE, load_model, transcribe
+from score import RATE, load_model, transcribe
 from transport import Playback, Score
 
 LOG = logging.getLogger("domowitz")
@@ -136,7 +136,7 @@ class Session:
                             self.perform(self.player, command.get("enhanced") is True)
                         )
                 elif action == "seek":
-                    self.score.priority = int(float(command["time"]) // PART)
+                    self.score.priority = int(float(command["time"]))
                 elif self.player and self.player.run == command["run"]:
                     self.player.velocity = float(command["velocity"])
                     if action == "clock":
@@ -183,7 +183,7 @@ class Server:
         await session.ws.send_json({"type": "video", "url": url})
         score = session.score
         if score.duration:
-            total = math.ceil(score.duration / PART)
+            total = math.ceil(score.duration)
             await session.ws.send_json(
                 {"type": "progress", "done": len(score.parts), "total": total}
             )
@@ -195,7 +195,7 @@ class Server:
             path.unlink(missing_ok=True)
             raise
         score.duration = len(audio) / RATE
-        total = math.ceil(score.duration / PART)
+        total = math.ceil(score.duration)
         loop = asyncio.get_running_loop()
         while len(score.parts) < total:
             # After a skip, finish the current window and jump to the new playhead.
@@ -205,7 +205,7 @@ class Server:
             part = await loop.run_in_executor(
                 self.worker, transcribe, self.model, audio, index
             )
-            score.parts[index] = part
+            score.add_window(index, part)
             await session.ws.send_json(
                 {
                     "type": "progress",

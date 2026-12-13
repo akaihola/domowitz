@@ -11,7 +11,7 @@ import torch
 from piano_transcription_inference import PianoTranscription
 
 RATE = 16000
-PART = 5
+WINDOW = 5
 WEIGHTS = Path(__file__).parent / ".cache/kong.pth"
 URL = (
     "https://zenodo.org/records/4034264/files/"
@@ -34,8 +34,10 @@ def load_model() -> PianoTranscription:
             raise ValueError(message)
     if source != WEIGHTS:
         source.replace(WEIGHTS)
-    torch.set_num_threads(4)
-    return PianoTranscription(device="cpu", checkpoint_path=str(WEIGHTS))
+    torch.set_num_threads(6)
+    model = PianoTranscription(device="cpu", checkpoint_path=str(WEIGHTS))
+    model.model.to(memory_format=torch.channels_last)
+    return model
 
 
 class Strike(NamedTuple):
@@ -56,7 +58,7 @@ def extract(result: dict, start: int, margin: float) -> Part:
     notes = []
     for note in result["est_note_events"]:
         onset = float(note["onset_time"]) - margin
-        if 0 <= onset < PART:
+        if 0 <= onset < WINDOW:
             end = start + float(note["offset_time"]) - margin
             if end > start + onset:
                 notes.append(
@@ -69,13 +71,12 @@ def extract(result: dict, start: int, margin: float) -> Part:
                 )
     frames = result["output_dict"]["pedal_frame_output"][:, 0]
     first = round(margin * 100)
-    sustain = frames[first : first + PART * 100] >= 0.5
+    sustain = frames[first : first + WINDOW * 100] >= 0.5
     return Part(sorted(notes), sustain.tobytes())
 
 
-def transcribe(model: PianoTranscription, audio: np.ndarray, index: int) -> Part:
-    start = index * PART
-    margin = 2.5 if index else 0
+def transcribe(model: PianoTranscription, audio: np.ndarray, start: int) -> Part:
+    margin = min(2.5, start)
     first = int((start - margin) * RATE)
     samples = audio[first : first + RATE * 10]
     # Always feed a complete window, even for the final fraction of a second.

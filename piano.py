@@ -6,7 +6,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from score import PART, Part
+from score import Part
 
 
 def piano_device(cards: Path = Path("/proc/asound")) -> Path:
@@ -42,16 +42,16 @@ class Piano:
         self.pedal = False
         self.strikes = 0
         self.start = start
-        self.index = int(start // PART)
+        self.index = int(start)
         self.cursor = None
 
     def advance(self, parts: dict[int, Part], until: float, velocity: float) -> None:
         """Send each attack once, even if a clock correction goes slightly back."""
-        while self.index <= int(until // PART):
+        while self.index <= int(until):
             part = parts[self.index]
             if self.cursor is None:
                 self.cursor = bisect_left(part.notes, self.start, key=lambda n: n.at)
-            frame = min(499, int((until - self.index * PART) * 100))
+            frame = min(99, int((until - self.index) * 100))
             down = bool(part.sustain[frame])
             if down != self.pedal:
                 self.send(bytes([0xB0, 64, 127 if down else 0]))
@@ -67,7 +67,7 @@ class Piano:
                 force = max(1, min(127, round(note.velocity * velocity)))
                 self.send(bytes([0x90, note.key, force]))
                 self.strikes += 1
-            if until < (self.index + 1) * PART:
+            if until < self.index + 1:
                 break
             self.index += 1
             self.cursor = None

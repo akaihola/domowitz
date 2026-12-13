@@ -18,7 +18,7 @@ def job(tmp_path, monkeypatch):
     recording.write_bytes(b"sample")
     parts = {
         0: Part([Strike(0, 60, 75, 4)], bytes(500)),
-        1: Part([], bytes([1]) * 500),
+        5: Part([], bytes([1]) * 500),
     }
     thread = {
         "threadId": "1234-5678",
@@ -88,8 +88,8 @@ def test_recover_launch_and_wait_for_settled_result(job):
     assert revised is not None
     result.write_text("changed")
     assert revised.parts[0].notes == []
-    assert revised.parts[1].notes == [Strike(5, 65, 75, 5.5)]
-    assert revised.parts[1].sustain == bytes([1]) * 500
+    assert revised.parts[5].notes == [Strike(5, 65, 75, 5.5)]
+    assert revised.parts[5].sustain == bytes([1]) * 500
     assert reopened.original.parts[0].notes == [Strike(0, 60, 75, 4)]
     request.path.write_bytes(b"different recording")
     assert (folder.parent / "recording.mp4").read_bytes() == b"sample"
