@@ -106,6 +106,8 @@ def test_recover_launch_and_wait_for_settled_result(job):
     dict(change={"notes": [[4, 60, 80, 3]]}),
     dict(change={"notes": [[0, 60, 80, float("nan")]]}),
     dict(change={"notes": [[0, 60, 80, 7]]}),
+    dict(change={"notes": [[0, 60, 75, 4], [0, 60, 50, 2]]}),
+    dict(change={"notes": [[0, key, 75, 4] for key in range(60, 80)]}),
 )
 def test_invalid_result_never_replaces_original(job, change):
     request, thread, cli, folder, data = job

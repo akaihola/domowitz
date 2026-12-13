@@ -88,7 +88,14 @@ def revised_score(job: Path, digest: str, original: Score) -> Score:
         score.parts[int(at // PART)].notes.append(Strike(at, key, velocity, end))
     for part in score.parts.values():
         part.notes.sort()
-    if strikes(score) == strikes(original):
+    # Bound bursts from generated data before they can block MIDI releases.
+    notes = strikes(score)
+    for index, note in enumerate(notes):
+        if index >= 16 and note.at - notes[index - 16].at < 0.02:
+            raise ValueError(invalid)
+        if index and note[:2] == notes[index - 1][:2]:
+            raise ValueError(invalid)
+    if notes == strikes(original):
         raise ValueError(invalid)
     return score
 
