@@ -4,6 +4,59 @@
 
 Find a YouTube piano performance, preview it, then watch it while the Bösendorfer plays along.
 
+## Run locally
+
+```bash
+uv run python app.py
+```
+
+Open [Domowitz][player] in Chromium on the same computer. Keep the terminal open. Ctrl+C stops the server.
+The first launch installs dependencies and downloads [Kong’s piano model][model] (164 MiB).
+Use uv, Python 3.13, yt-dlp, Node and FFmpeg on x86-64 Linux.
+
+1. Choose Horowitz, search YouTube, or paste a YouTube link and select its result.
+2. **Preview audio** plays the video with sound. **Play silently** runs the MIDI player without touching USB.
+3. Seek with the slider or jump ten seconds either way. Move the pointer to reveal fullscreen controls.
+
+Selecting a recording starts a temporary download and conversion. Use recordings you have permission to download.
+Playback can begin before conversion finishes. Skipping ahead prioritizes the new position.
+
+## Play the Bösendorfer
+
+**Playback moves keys and pedals.** Stop other players, check piano mode and start at low volume.
+
+Connect your computer to the piano’s square USB TO HOST socket.
+Choose **USB · Bösendorfer**, then **Play on piano**. Every new selection defaults to silent testing.
+Velocity scales new strikes. Start at 0.60×. The piano’s master volume stays unchanged.
+
+Pause to adjust piano delay. Use 500 ms with MIDI IN Delay enabled, or start at zero with it disabled.
+Increase the delay if the piano sounds late. Decrease it if the piano sounds early.
+
+Stop before unplugging. The piano can still play messages already sent during its delay.
+Cable loss or forced termination can prevent releases.
+If notes stick, stop other players and verify the Yamaha port with `amidi -l`.
+On that port, reset pedals 64, 66 and 67 and send All Notes Off on channel 1.
+
+<details>
+<summary>Timing, accuracy and limits</summary>
+
+- One tab controls playback. Hiding it pauses playback. A stalled video or lost connection stops MIDI output.
+- The server sends channel 1 strikes, explicit releases and estimated on/off sustain.
+  Audio cannot reveal precise dynamics or pedal depth. Long holds may end early near window edges.
+- A seek releases all held notes and pedals, then restores estimated sustain and starts at the next attack.
+  Video waits through the piano delay on every restart. USB timing still needs a listening test.
+- Each selection needs a combined MP4, usually 360p, under 30 minutes and 300 MB.
+  Long downloads delay preview. A missing format or a YouTube restriction can prevent playback.
+- Closing the player or changing selections drops the temporary media and notes.
+  The verified model stays in the ignored project cache.
+
+</details>
+
+## Development
+
+Run `uv run pytest` for offline tests. They use a temporary file in place of a USB device.
+See [agent notes][agents] for project conventions.
+
 ## Planning
 
 See the [first player decisions][map].
@@ -31,5 +84,7 @@ echo /.agents/vendor/mattpocock-skills >> .git/info/exclude
 </details>
 
 [wayfinder]: https://github.com/mattpocock/skills/tree/main/skills/engineering/wayfinder
-
 [map]: .scratch/first-player/map.md?f
+[player]: http://127.0.0.1:18764/
+[model]: https://zenodo.org/records/4034264
+[agents]: AGENTS.md?f

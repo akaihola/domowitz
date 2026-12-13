@@ -5,3 +5,13 @@
 - Keep the first screen and the reading path short. Reveal details when needed.
 - Test with silent output. Ask Antti before sending MIDI or changing piano settings.
 - Read the USB safety notes before live tests. Verify the piano port each time.
+
+## Local playback
+
+Run `uv run python app.py`. Run `uv run pytest` without hardware.
+The [first player map](.scratch/first-player/map.md?f) links the decisions.
+[Media](media.py?f) feeds the same file to the browser and FFmpeg.
+[Transcription](score.py?f) produces overlapping windows with one owner per attack.
+[Transport](transport.py?f) follows the [browser clock](static/player.js?f) and leads video by the piano delay.
+Keep [output cleanup](piano.py?f) inside the playback context.
+Never assume a live device number or change piano settings to compensate for timing.
