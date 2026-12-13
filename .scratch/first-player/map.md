@@ -17,6 +17,9 @@ Release held notes and pedals whenever playback breaks.
 
 ## Decisions so far
 
+- [How can preview and transcription share a timeline?][video] Use the same temporary MP4.
+- [Who controls the piano clock and releases?][clock] The server follows video time.
+
 ## Not yet specified
 
 What refinements will the first timing and listening tests suggest?
@@ -25,3 +28,6 @@ What refinements will the first timing and listening tests suggest?
 
 Score guidance, switching models and backfilling can wait until we hear the first pass.
 Live calibration needs the connected piano and Antti’s consent.
+
+[clock]: issues/02-clock.md?f
+[video]: issues/03-video.md?f
