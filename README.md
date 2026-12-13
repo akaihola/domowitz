@@ -15,25 +15,52 @@ If a temporary user service already runs Domowitz, skip startup. Stop that servi
 The first launch installs dependencies and downloads [Kong’s piano model][model] (164 MiB).
 Use uv, Python 3.13, yt-dlp, Node and FFmpeg on x86-64 Linux.
 
-1. Choose Horowitz, search YouTube, or paste a YouTube link. Selecting a result immediately opens its YouTube player.
+1. Choose Horowitz, search YouTube, or paste a YouTube link. Scroll down for more results.
 2. **Preview audio** is the default output. Choose **Silent test** to check MIDI playback without touching USB.
 3. Switch outputs during playback or pause first. **Play** and **Pause** control the selected output.
 4. Seek with the slider or jump ten seconds either way. Move the pointer to reveal fullscreen controls.
 
+Use the star beside a title to bookmark it. **History** lists recent selections first.
+The × removes an entry from the current list. Bookmarks, history and saved playback files are independent.
+**History** and **Bookmarks** open saved performances locally.
+
 Domowitz remembers Output across selections until you reload the page.
-Each selection opens a YouTube preview. Press **Play** to start a remembered MIDI output.
+Press **Play** to start a remembered MIDI output. Selecting a video never starts the piano by itself.
 Use **Copy YouTube URL** beside the title for the original link. If clipboard access fails, copy the selected text.
 With **Preview audio** selected, you can pause and seek in YouTube while the file downloads.
 YouTube may require a click. If it declines the embed, Domowitz tries to play the incoming MP4.
-This fallback supports pause. Seeking and MIDI need the complete file. Some videos need the complete file even for preview.
+Green sections on the timeline show where MIDI is ready. Skipping can leave gaps that conversion fills later.
+The note counter sits beside **Stop**. Hover over the USB button or focus it for the movement warning.
 Conversion starts during preview. Use recordings you have permission to download.
-Output switches unlock when the local video is ready. Skipping ahead prioritizes the new position.
+Output switches unlock when the browser can play local video. Skipping ahead prioritizes the new position.
+Most combined YouTube MP4s support MIDI while the download continues. Other formats must finish downloading first.
 The first switch uses YouTube’s last reported position, or zero if none arrived.
 An ad or a different cut can affect this handoff. Further switches use the local video clock.
 
 During MIDI playback, you hear the recording between piano passages, including speech and applause.
 Played notes and sustain mute it until 120 ms after release. The picture determines when the sound switches.
 **Silent test** simulates these changes without sending notes. You can still hear the recording during rests.
+
+<details>
+<summary>How playback starts and what stays on disk</summary>
+
+The player reads the opening of a growing MP4 when its index precedes its audio and video.
+It waits for ten seconds of audio before transcribing the first five seconds.
+MIDI also needs three seconds of buffered video while downloading. A distant seek can wait for more data.
+A separate opening download would repeat the YouTube lookup and could introduce a timing difference.
+Waiting for the whole file remains the fallback when the MP4 layout is unsuitable.
+
+Domowitz keeps the videos under `.cache/recordings/`. Each recording can take up to 300 MB.
+It keeps titles, bookmarks, history and converted notes under `.library/`.
+Every window saves note timing, velocity and sustain. The player restores those details on the next visit.
+A completed transcription also creates `.library/<video ID>/<SHA-256>/performance.mid` at the original velocities.
+The hash identifies the exact video. A changed video gets a separate transcription.
+Returning to a complete performance skips both audio decoding and transcription.
+
+There is no automatic pruning. Stop the server before manually removing large MP4s to reclaim space.
+Leave `.library/` intact. A missing video needs another download before synchronized playback.
+
+</details>
 
 ## Play through your computer’s speakers
 
@@ -91,7 +118,7 @@ The choice affects MIDI outputs. **Preview audio** always plays the recording.
 Score enhancement requires the T3 command, a running T3 server and this checkout registered as a project.
 The thread runs with the project’s T3 permissions. Its instructions limit work to a private job directory.
 Retries share one recording copy under `.cache/enhancements/`. Each thread keeps its own working files.
-This directory sits outside the eight-video cache. Clearing it also removes the shared recording copies.
+Clearing this directory also removes the shared recording copies.
 Returning to the same recording finds its thread again, including after a server restart and reconversion.
 Deleting a job directory removes its result and association. Wait until the thread finishes before cleanup.
 
@@ -107,10 +134,7 @@ Deleting a job directory removes its result and association. Wait until the thre
   Video waits through the piano delay on every restart. USB timing still needs a listening test.
 - Local playback needs a combined MP4, usually 360p, under 30 minutes and 300 MB.
   A missing format or YouTube restriction can prevent conversion. You can still try the embed.
-- Domowitz keeps eight recent downloads in `.cache/recordings/` across server restarts.
-  Stop the server before clearing that directory. Leave the model and Pianoteq link in `.cache/` intact.
-- Converted sections stay in memory until eviction or server shutdown.
-  Returning to a recording resumes conversion. Only an unfinished five-second section may need repeating.
+- Leaving during conversion keeps completed windows. The current window may need repeating.
 
 </details>
 
