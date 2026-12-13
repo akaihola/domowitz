@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from enhancement import MODEL, Enhancement
+from enhancement import MODEL, Enhancement, strikes
 from score import Part, Strike
 from transport import Score
 
@@ -58,7 +58,7 @@ def job(tmp_path, monkeypatch):
     assert request.status() == {"canStart": True}
     cli.assert_not_called()
     assert request.status(start=True)["link"] == thread["link"]
-    folder = next(request.root.glob("*/*"))
+    folder = next(request.root.glob("*/[0-9]*"))
     source = json.loads((folder / "original.json").read_text())
     source["notes"] = [[5, 65, 75, 5.5]]
     return request, thread, cli, folder, source
@@ -92,7 +92,7 @@ def test_recover_launch_and_wait_for_settled_result(job):
     assert revised.parts[1].sustain == bytes([1]) * 500
     assert reopened.original.parts[0].notes == [Strike(0, 60, 75, 4)]
     request.path.write_bytes(b"different recording")
-    assert (folder / "recording.mp4").read_bytes() == b"sample"
+    assert (folder.parent / "recording.mp4").read_bytes() == b"sample"
     assert Enhancement(request.path, request.original).status() == {"canStart": True}
 
 
@@ -116,3 +116,38 @@ def test_invalid_result_never_replaces_original(job, change):
     assert request.status()["canStart"]
     assert request.enhanced is None
     assert sum(c.args[0][2] == "start" for c in cli.call_args_list) == 1
+
+
+def test_retry_recovers_a_late_start(job):
+    request, thread, cli, folder, _ = job
+    (folder / "thread").unlink()
+    title = thread.pop("title")
+    thread["title"] = "unrelated"
+    assert request.status()["canStart"]
+    thread["title"] = title
+    assert request.status(start=True)["link"] == thread["link"]
+    assert sum(c.args[0][2] == "start" for c in cli.call_args_list) == 1
+
+
+def test_retry_not_needed_after_correction(job):
+    request, thread, cli, folder, data = job
+    thread.update(status="completed", activeRunId=None, settled=True)
+    assert request.status()["canStart"]
+    (folder / "enhanced.json").write_text(json.dumps(data))
+    assert request.status(start=True)["ready"]
+    assert sum(c.args[0][2] == "start" for c in cli.call_args_list) == 1
+
+
+def test_retry_after_failure_shares_recording(job):
+    request, thread, cli, folder, _ = job
+    thread.update(status="failed", activeRunId=None)
+    assert request.status()["canStart"]
+    request.status(start=True)
+    assert sum(c.args[0][2] == "start" for c in cli.call_args_list) == 2
+    assert len(list(folder.parent.glob("*/original.json"))) == 2
+    assert len(list(request.root.rglob("recording.mp4"))) == 1
+
+
+def test_export_matches_minimum_playable_velocity():
+    score = Score({0: Part([Strike(0, 60, 0, 1)], bytes(500))}, duration=3)
+    assert strikes(score) == [Strike(0, 60, 1, 1)]

@@ -80,7 +80,8 @@ The choice affects MIDI outputs. **Preview audio** always plays the recording.
 
 Score enhancement requires the T3 command, a running T3 server and this checkout registered as a project.
 The thread runs with the project’s T3 permissions. Its instructions limit work to a private job directory.
-Each request keeps a recording copy and working files under `.cache/enhancements/` outside the eight-video cache.
+Retries share one recording copy under `.cache/enhancements/`. Each thread keeps its own working files.
+This directory sits outside the eight-video cache. Clearing it also removes the shared recording copies.
 Returning to the same recording finds its thread again, including after a server restart and reconversion.
 Deleting a job directory removes its result and association. Wait until the thread finishes before cleanup.
 

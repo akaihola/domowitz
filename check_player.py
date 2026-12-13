@@ -84,8 +84,45 @@ def main() -> None:
         assert starts[-1]["time"] == 8
         page.click("#stop")
         assert all(message["output"] == "silent" for message in starts)
+        # A fresh selection with a stub session cannot dispatch a real T3 job.
+        calls = []
+
+        def job(route):
+            calls.append(route.request.method)
+            if len(calls) == 1:
+                route.fulfill(json={"canStart": True})
+            elif len(calls) == 2:
+                route.fulfill(json={"message": "Awaiting settlement"})
+            else:
+                route.fulfill(json={"ready": True})
+
+        page.route_web_socket(
+            "**/session/**",
+            lambda ws: ws.send(json.dumps({"type": "enhancement", "url": "/fake-job"})),
+        )
+        page.route("**/fake-job", job)
+        page.locator("#results button").first.click()
+        youtube.locator("body").evaluate(
+            '() => parent.postMessage(JSON.stringify({event: "onStateChange", '
+            'info: 1}), "*")'
+        )
+        page.wait_for_function(
+            "document.querySelector('#play').textContent === 'Pause'"
+        )
+        assert page.locator("#play").is_disabled()
+        assert page.locator("#output button:disabled").count() == 4
+        page.click("#enhance")
+        page.get_by_text("Awaiting settlement").wait_for()
+        assert page.locator("#version").is_hidden()
+        page.evaluate("checkJob()")
+        assert page.locator("#version").is_visible()
+        assert calls == ["GET", "POST", "GET"]
+        page.click('#version button[value="enhanced"]')
+        assert page.locator('#version [aria-pressed="true"]').inner_text() == (
+            "Score-enhanced"
+        )
         browser.close()
-    print("Preview, silent playback, fullscreen, skips, pause, resume and stop passed.")
+    print("Preview, silent output, fullscreen, transport and score comparison passed.")
 
 
 if __name__ == "__main__":

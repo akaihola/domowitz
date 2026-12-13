@@ -163,7 +163,7 @@ function showControls() {
 
 function labels() {
   $("play").textContent = playing ? "Pause" : "Play";
-  $("play").disabled = !localReady && !playing;
+  $("play").disabled = !localReady;
   $("delay").disabled = playing || output === "preview";
   for (const button of outputButtons) {
     button.setAttribute("aria-pressed", String(button.value === output));
@@ -270,6 +270,7 @@ function resetJob(message) {
 async function checkJob(start = false) {
   const url = jobURL;
   if (!url) return;
+  clearTimeout(jobTimer);
   $("enhance").disabled = true;
   if (start) $("job").textContent = "Starting T3 Code…";
   try {
@@ -277,6 +278,7 @@ async function checkJob(start = false) {
     if (!response.ok) throw new Error();
     const data = await response.json();
     if (url !== jobURL) return;
+    $("thread").hidden = true;
     if (data.link?.startsWith("https://app.t3.codes/threads/")) {
       $("thread").href = data.link;
       $("thread").hidden = false;
@@ -289,9 +291,11 @@ async function checkJob(start = false) {
     }
     if (data.canStart) {
       $("enhance").disabled = false;
-      if (data.message) $("enhance").textContent = "Retry enhancement";
-      else $("job").textContent = "Starts a T3 Code thread with GPT-6.3 Astra";
-      return;
+      if (!data.message) {
+        $("job").textContent = "Starts a T3 Code thread with GPT-6.3 Astra";
+        return;
+      }
+      $("enhance").textContent = "Retry enhancement";
     }
   } catch {
     if (url !== jobURL) return;
