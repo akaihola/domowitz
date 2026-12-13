@@ -1,5 +1,6 @@
 import asyncio
 import json
+from http.client import RemoteDisconnected
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -149,3 +150,28 @@ def test_retry_startup_when_rpc_endpoint_is_not_registered(monkeypatch):
         instrument.call("getAudioDeviceInfo")
     with pytest.raises(OSError, match="Invalid response"):
         instrument.send(b"\x80<\0")
+
+
+def test_retry_disconnected_readiness_probe_but_never_repeat_notes(
+    monkeypatch, tmp_path
+):
+    profile = tmp_path / "profile"
+    profile.write_text("<PROPERTIES/>")
+    monkeypatch.setattr(pianoteq, "PROFILE", profile)
+    child = Mock(returncode=None, wait=AsyncMock())
+    monkeypatch.setattr(
+        asyncio, "create_subprocess_exec", AsyncMock(return_value=child)
+    )
+    ready = SimpleNamespace(status=200, read=lambda: b'{"result":{"status":"running"}}')
+    http = Mock()
+    http.getresponse.side_effect = [RemoteDisconnected(), ready, RemoteDisconnected()]
+    monkeypatch.setattr(pianoteq, "HTTPConnection", Mock(return_value=http))
+
+    async def check():
+        async with pianoteq.launch() as instrument:
+            with pytest.raises(RemoteDisconnected):
+                instrument.send(b"\x90<@")
+            assert instrument.failed
+            assert http.request.call_count == 3
+
+    asyncio.run(check())

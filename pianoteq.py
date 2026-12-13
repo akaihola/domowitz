@@ -56,6 +56,9 @@ class Pianoteq:
                 message = f"Pianoteq rejected {method}"
                 raise OSError(message)
             return reply["result"]
+        except ConnectionError:
+            # RemoteDisconnected is also an HTTPException. Let launch retry it.
+            raise
         except (ValueError, HTTPException) as exc:
             message = "Invalid response from Pianoteq"
             raise OSError(message) from exc
