@@ -109,3 +109,14 @@ def test_search_offset_counts_filtered_results(monkeypatch):
     page = asyncio.run(media.search("Debussy", 16))
     assert page["next"] == 32
     assert len(page["items"]) == 15
+
+
+def test_minimum_lift_is_usb_only():
+    command = {"run": 1, "time": 0, "output": "usb", "delay": 0.5, "velocity": 1}
+    assert Playback(command).min_lift == 0
+    assert Playback(command | {"lift": 150}).min_lift == 0.15
+    for value in (-1, 301, 1.5, True):
+        with pytest.raises(ValueError):
+            Playback(command | {"lift": value})
+    for other in ("pianoteq", "silent"):
+        assert Playback(command | {"output": other, "lift": 150}).min_lift == 0

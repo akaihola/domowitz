@@ -46,6 +46,11 @@ class Playback:
         if self.destination not in ("usb", "silent", "pianoteq"):
             message = "Unknown output"
             raise ValueError(message)
+        lift = command.get("lift", 0)
+        if type(lift) is not int or not 0 <= lift <= 300:
+            message = "Invalid minimum pedal lift"
+            raise ValueError(message)
+        self.min_lift = lift / 1000 if self.destination == "usb" else 0
         self.start = float(command["time"])
         self.delay = float(command["delay"])
         self.velocity = float(command["velocity"])
@@ -97,6 +102,7 @@ class Playback:
             await notify("end")
             return
         with output(self.destination, self.start, local_send) as piano:
+            piano.min_lift = self.min_lift
             self.anchor = time.monotonic() + self.delay
             self.last_progress = self.anchor
             previous = time.monotonic()

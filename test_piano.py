@@ -82,3 +82,27 @@ def test_original_sound_follows_attacks_and_pedal_since_seek():
         assert piano.sounding == expected
     piano.release()
     assert not piano.sounding
+
+
+def test_optional_pedal_lift_spans_parts_without_extending_held_keys():
+    parts = {
+        0: Part([Strike(0.9, 60, 80, 1.06)], bytes([1]) * 95 + bytes(5)),
+        1: Part([], bytes(3) + bytes([1]) * 97),
+    }
+    for lift in (0, 0.15):
+        sent = []
+        piano = Piano(sent.append, 0.9)
+        piano.min_lift = lift
+        for at in (0.9, 0.95, 1.04, 1.07):
+            piano.advance(parts, at, 1)
+        assert sent[:3] == [b"\xb0@\x7f", b"\x90<P", b"\xb0@\0"]
+        if lift:
+            assert sent[3:] == [b"\x80<\0"]
+            assert not piano.sounding
+            piano.advance(parts, 1.11, 1)
+            assert sent[-1] == b"\xb0@\x7f"
+        else:
+            assert sent[3:] == [b"\xb0@\x7f", b"\x80<\0"]
+            assert piano.sounding
+        piano.release()
+        assert sent[-4] == b"\xb0@\0"
