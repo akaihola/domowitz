@@ -20,7 +20,9 @@ Use uv, Python 3.13, yt-dlp, Node and FFmpeg on x86-64 Linux.
 3. Switch outputs during playback or pause first. **Play** and **Pause** control the selected output.
 4. Seek with the slider or jump ten seconds either way. Move the pointer to reveal fullscreen controls.
 
-YouTube may require a click to start. If YouTube reports an embed error, Domowitz tries the local preview.
+Domowitz remembers Output across selections until you reload the page.
+Each selection opens a YouTube preview. Press **Play** to start a remembered MIDI output.
+YouTube may require a click. With **Preview audio** selected, an embed error starts the local preview instead.
 Conversion starts during preview. Use recordings you have permission to download.
 Output switches unlock when the local video is ready. Skipping ahead prioritizes the new position.
 The first switch uses YouTube’s last reported position, or zero if none arrived.
@@ -50,7 +52,7 @@ Otherwise Domowitz tries `.cache/pianoteq/bin/Pianoteq 8`, then `Pianoteq 8` on 
 
 Connect your computer to the piano’s square USB TO HOST socket.
 Choosing **USB · Bösendorfer** during playback starts the piano immediately.
-If paused, press **Play** when ready. Each new recording returns to **Preview audio**.
+If paused, press **Play** when ready. Selecting another recording never starts USB playback by itself.
 Velocity scales new strikes. Start at 0.60×. The piano’s master volume stays unchanged.
 
 Pause to adjust piano delay. Use 500 ms with MIDI IN Delay enabled, or start at zero with it disabled.
@@ -101,6 +103,32 @@ Deleting a job directory removes its result and association. Wait until the thre
   Stop the server before clearing that directory. Leave the model and Pianoteq link in `.cache/` intact.
 - Converted sections stay in memory until eviction or server shutdown.
   Returning to a recording resumes conversion. Only an unfinished five-second section may need repeating.
+
+</details>
+
+<details>
+<summary>Recover from a timing error or inspect an incident</summary>
+
+If video jumps or stalls, Domowitz releases the keys and pedals. Press **Play** to resume.
+Conversion continues. If the connection itself closes, select the recording again.
+When playback catches up with conversion, Domowitz waits for more notes and restarts automatically.
+
+A systemd user service writes to the user journal. To inspect the last 15 minutes, run
+
+```bash
+journalctl --user -u domowitz.service --since '15 minutes ago' --no-pager -o cat | grep 'session='
+```
+
+With a manual launch, look in the terminal instead. Journal retention follows your system settings.
+The log contains YouTube video IDs, playback positions, output settings, conversion progress, video events and timing errors.
+It excludes search terms, media access tokens and individual MIDI messages.
+For an incident report, include the approximate wall-clock time and recording title.
+
+Match `session` for one selection and `run` for one playback attempt. Times are seconds.
+A conversion line separates worker queue time from processing time. Converted seconds can include sections after a skip.
+The `go` line shows the wait before video starts, including the piano delay.
+The `finished` line reports the last clock offset, sample interval, clock age and longest scheduler gap.
+A positive offset means the browser reported a position ahead of the server’s estimate.
 
 </details>
 
