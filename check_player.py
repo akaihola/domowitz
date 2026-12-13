@@ -25,16 +25,22 @@ def main() -> None:
         )
         page = browser.new_page()
         page.on("websocket", lambda socket: socket.on("framesent", sent))
+        # Simulate the embed error reliably, including for signed-in browsers.
+        page.route(
+            "https://www.youtube.com/embed/**",
+            lambda route: route.fulfill(content_type="text/html", body="<body></body>"),
+        )
         page.goto("http://127.0.0.1:18764/")
         page.locator("#results button").first.click()
         assert "autoplay=1" in (
             page.locator("#screen iframe").get_attribute("src") or ""
         )
-        page.wait_for_function("!document.querySelector('#preview').disabled")
-        if page.evaluate("video.paused"):
-            page.click("#preview")
+        youtube = page.frame_locator("#screen iframe")
+        youtube.locator("body").evaluate(
+            '() => parent.postMessage(JSON.stringify({event: "onError"}), "*")'
+        )
+        page.wait_for_function("video.currentTime > 0 && !video.paused && !video.muted")
         assert page.locator("#screen iframe").count() == 0
-        page.wait_for_function("!video.paused && !video.muted")
         page.click("#stop")
         page.get_by_role("button", name="Play silently").click()
         page.wait_for_function("video.currentTime > 0.1 && video.muted")

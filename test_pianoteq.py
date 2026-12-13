@@ -1,13 +1,18 @@
+import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 from xml.etree import ElementTree
 
 import pytest
 
+import pianoteq
+from app import Session
 from piano import output
 from pianoteq import Pianoteq, private_settings
 from score import Part, Strike
+from transport import Playback, Score
 
 
 def test_local_output_uses_only_rpc_and_releases_on_exit(monkeypatch):
@@ -55,3 +60,59 @@ def test_isolated_settings_keep_audio_but_disable_midi_inputs(tmp_path):
     assert settings.find(".//DEVICESETUP") is not None
     assert settings.find('.//midi-setup[@listen-all="0"]') is not None
     assert settings.find('./VALUE[@name="midiArchiveEnabled"][@val="0"]') is not None
+
+
+def test_release_failure_closes_local_instrument():
+    async def check():
+        socket = AsyncMock()
+        session = Session(socket, Score())
+        stopped = Mock()
+        session.resources.callback(stopped)
+        synth = Mock()
+        session.instrument = synth
+        synth.send.side_effect = TimeoutError("release failed")
+        player = Playback(
+            {
+                "output": "pianoteq",
+                "run": 1,
+                "time": 0,
+                "delay": 0,
+                "velocity": 1,
+            }
+        )
+        session.score = Score({0: Part([], bytes(500))}, duration=1)
+        task = asyncio.create_task(session.perform(player))
+        while not socket.send_json.called:
+            await asyncio.sleep(0)
+        task.cancel()
+        await task
+        stopped.assert_called_once()
+        assert session.instrument is None
+
+    asyncio.run(asyncio.wait_for(check(), timeout=1))
+
+
+def test_cancel_during_launch_terminates_only_the_child(monkeypatch, tmp_path):
+    profile = tmp_path / "profile"
+    profile.write_text("<PROPERTIES/>")
+    monkeypatch.setattr(pianoteq, "PROFILE", profile)
+
+    async def check():
+        started = asyncio.Event()
+        child = Mock(returncode=None, wait=AsyncMock())
+
+        async def create(*_args, **kwargs):
+            assert kwargs["env"]["HOME"] != str(Path.home())
+            started.set()
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", create)
+        task = asyncio.create_task(pianoteq.launch().__aenter__())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        child.terminate.assert_called_once()
+        child.wait.assert_awaited_once()
+
+    asyncio.run(check())

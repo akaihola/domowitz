@@ -32,6 +32,7 @@ class Pianoteq:
     def __init__(self, process: asyncio.subprocess.Process, port: int):
         self.process = process
         self.http = HTTPConnection("127.0.0.1", port, timeout=0.1)
+        self.failed = False
 
     def call(self, method: str, **params):
         if self.process.returncode is not None:
@@ -59,7 +60,15 @@ class Pianoteq:
             self.http.close()
 
     def send(self, data: bytes) -> None:
-        self.call("midiSend", bytes=list(data))
+        # A failed connection triggers process teardown. Avoid a timeout per key.
+        if self.failed:
+            message = "Pianoteq stopped responding"
+            raise OSError(message)
+        try:
+            self.call("midiSend", bytes=list(data))
+        except OSError:
+            self.failed = True
+            raise
 
 
 @asynccontextmanager

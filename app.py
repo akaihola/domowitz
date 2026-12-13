@@ -77,6 +77,10 @@ class Session:
                 send = self.instrument.send
             await player.play(self.score, notify, send)
         except (ValueError, OSError) as exc:
+            if player.destination == "pianoteq":
+                # If release itself failed, ending the synth silences held notes.
+                self.instrument = None
+                await self.resources.aclose()
             await notify("error", message=str(exc))
         finally:
             self.player = None
