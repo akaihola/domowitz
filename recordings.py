@@ -1,41 +1,59 @@
-"""Bound the local recording cache, including interrupted downloads."""
+"""Permanent local performances. History and bookmarks are independent of playback files."""
 
+import json
+import time
 from pathlib import Path
 
 from media import ID
 from transport import Score
 
-CACHE = Path(__file__).parent / ".cache/recordings"
+ROOT = Path(__file__).parent
+CACHE = ROOT / ".cache/recordings"
 
 
 class Recordings:
-    def __init__(self, directory: Path = CACHE, limit: int = 8):
+    def __init__(self, directory: Path = CACHE):
         self.directory = directory
-        self.limit = limit
-        self.scores: dict[str, Score] = {}
+        self.library = (
+            ROOT / ".library" if directory == CACHE else directory / "library"
+        )
+        self.catalog = self.library / "videos.json"
+        if self.catalog.exists():
+            self.items = json.loads(self.catalog.read_bytes())
+        else:
+            self.items = {
+                path.stem: {
+                    "id": path.stem,
+                    "title": f"YouTube · {path.stem}",
+                    "seen": path.stat().st_mtime,
+                }
+                for path in directory.glob("*.mp4")
+                if ID.fullmatch(path.stem)
+            }
 
     def select(self, identifier: str) -> tuple[Path, Score]:
-        """Only the current selection may download or serve a recording."""
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        path = self.directory / f"{identifier}.mp4"
-        if path.is_file():
-            path.touch()
+        return self.directory / f"{identifier}.mp4", Score()
+
+    def update(self, item: dict, action: str) -> None:
+        identifier = item["id"]
+        if not ID.fullmatch(identifier):
+            raise ValueError
+        entry = self.items.get(identifier, {"id": identifier}).copy()
+        if action == "visit":
+            title = str(item.get("title", ""))[:500]
+            if not entry.get("title") or not title.startswith("YouTube · "):
+                entry.update(title=title, by=str(item.get("by") or "")[:200])
+            entry["seen"] = time.time()
+        elif action == "forget":
+            entry.pop("seen", None)
+        elif action == "bookmark":
+            entry["saved"] = item["saved"] is True
         else:
-            self.scores.pop(identifier, None)
-        others = sorted(
-            (
-                item
-                for item in self.directory.iterdir()
-                if item.name.endswith((".mp4", ".mp4.part"))
-                and ID.fullmatch(item.name.split(".")[0])
-                and item.name.split(".")[0] != identifier
-            ),
-            key=lambda item: item.stat().st_mtime_ns,
-            reverse=True,
-        )
-        for old in others[self.limit - 1 :]:
-            old.unlink()
-            self.scores.pop(old.name.split(".")[0], None)
-        score = self.scores.setdefault(identifier, Score())
-        score.priority = 0
-        return path, score
+            raise ValueError
+        self.library.mkdir(mode=0o700, parents=True, exist_ok=True)
+        updated = self.items | {identifier: entry}
+        temp = self.catalog.with_suffix(".tmp")
+        temp.write_text(json.dumps(updated))
+        temp.replace(self.catalog)
+        self.items = updated

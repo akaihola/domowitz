@@ -1,6 +1,7 @@
 """Loopback player. One WebSocket owns one selection and its transport."""
 
 import asyncio
+import hashlib
 import logging
 import math
 import secrets
@@ -14,6 +15,7 @@ from aiohttp import WSMsgType, web
 
 import media
 import pianoteq
+from archive import Archive
 from enhancement import Enhancement
 from piano import ReleaseError
 from recordings import Recordings
@@ -249,6 +251,17 @@ class Server:
         self.release_warning: str | None = None
         self.enhancements: dict[str, Enhancement] = {}
 
+    async def library(self, request: web.Request):
+        if request.method == "POST":
+            if request.headers.get("Origin") != ORIGIN:
+                raise web.HTTPForbidden()
+            try:
+                data = await request.json()
+                self.recordings.update(data["item"], data["action"])
+            except (TypeError, ValueError, KeyError):
+                raise web.HTTPBadRequest() from None
+        return web.json_response(list(self.recordings.items.values()))
+
     async def enhancement(self, request: web.Request):
         job = self.enhancements.get(request.path)
         if not job:
@@ -312,12 +325,23 @@ class Server:
         LOG.info("%s video_ready elapsed=%.3f", session.tag, time.monotonic() - started)
         await session.ws.send_json({"type": "video", "url": url})
         score = session.score
+
+        def load():
+            with path.open("rb") as file:
+                digest = hashlib.file_digest(file, "sha256").hexdigest()
+            archive = Archive(self.recordings.library, identifier, digest)
+            return archive, archive.restore()
+
+        archive, saved = await asyncio.to_thread(load)
+        score.duration = saved.duration
+        score.parts = saved.parts
         if score.duration:
             total = math.ceil(score.duration)
             await session.ws.send_json(
                 {"type": "progress", "done": len(score.parts), "total": total}
             )
             if len(score.parts) == total:
+                await asyncio.to_thread(archive.export, score)
                 return
         try:
             audio = await media.decode(path)
@@ -342,6 +366,7 @@ class Server:
             part, began = await loop.run_in_executor(
                 self.worker, self.convert, audio, index
             )
+            await asyncio.to_thread(archive.append, score.duration, index, part)
             score.add_window(index, part)
             LOG.info(
                 "%s converted start=%d queue=%.3f elapsed=%.3f priority=%d done=%d/%d",
@@ -360,6 +385,8 @@ class Server:
                     "total": total,
                 }
             )
+
+        await asyncio.to_thread(archive.export, score)
 
     def convert(self, audio, index):
         began = time.monotonic()
@@ -451,6 +478,8 @@ async def static_file(request):
 def application(server: Server) -> web.Application:
     app = web.Application(middlewares=[local_only])
     app.on_shutdown.append(server.shutdown)
+    app.router.add_get("/library", server.library)
+    app.router.add_post("/library", server.library)
     app.router.add_get("/search", search)
     app.router.add_get("/media/{token}", server.video)
     app.router.add_get("/enhance/{token}", server.enhancement, allow_head=False)

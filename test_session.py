@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import os
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -159,6 +158,8 @@ def test_revisit_resumes_then_reuses_finished_recording(monkeypatch, tmp_path):
                 await visit(server, "aaaaaaaaaaa")
             assert await visit(server, "bbbbbbbbbbb") == [5, 9]
             assert await visit(server, "aaaaaaaaaaa") == [5, 9]
+            server = app.Server(pool, None)
+            server.recordings = app.Recordings(tmp_path)
             assert await visit(server, "aaaaaaaaaaa") == [9]
 
     asyncio.run(check())
@@ -167,19 +168,19 @@ def test_revisit_resumes_then_reuses_finished_recording(monkeypatch, tmp_path):
     assert windows == [0, 0, 5, 5]
 
 
-def test_cache_evicts_old_files_and_scores(tmp_path):
-    cache = app.Recordings(tmp_path, limit=2)
-    first, _ = cache.select("aaaaaaaaaaa")
-    first.touch()
-    second, _ = cache.select("bbbbbbbbbbb")
-    partial = second.with_suffix(".mp4.part")
-    partial.touch()
-    os.utime(partial, (1, 1))
-    cache.select("aaaaaaaaaaa")
-    cache.select("ccccccccccc")
-    assert first.is_file()
-    assert not partial.exists()
-    assert "bbbbbbbbbbb" not in cache.scores
+def test_library_keeps_recordings_and_bookmarks_after_forget(tmp_path):
+    recordings = app.Recordings(tmp_path)
+    for index in range(12):
+        item = {"id": str(index).zfill(11), "title": f"Performance {index}"}
+        path, _ = recordings.select(item["id"])
+        path.touch()
+        recordings.update(item, "visit")
+    recordings.update(item | {"saved": True}, "bookmark")
+    recordings.update(item, "forget")
+    restored = app.Recordings(tmp_path)
+    assert len(list(tmp_path.glob("*.mp4"))) == 12
+    assert "seen" not in restored.items[item["id"]]
+    assert restored.items[item["id"]]["saved"]
 
 
 @pytest.mark.kwparametrize(
