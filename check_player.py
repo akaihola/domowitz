@@ -41,7 +41,8 @@ def check_instrument(page):
         'document.querySelector("#level").value === "51/100" && !writingPiano'
     )
     assert writes == [{"mode": "quiet"}, {"volume": 51}]
-    assert page.locator("#velocity").input_value() == "0.6"
+    assert page.locator("#velocity").input_value() == "1"
+    assert page.locator("#force").inner_text() == "1.00×"
     assert page.locator("#lift").is_hidden()
     page.click('#mode button[value="acoustic"]')
     page.get_by_text("Pause USB playback and wait one second.").wait_for()

@@ -88,7 +88,7 @@ Otherwise Domowitz tries `.cache/pianoteq/bin/Pianoteq 8`, then `Pianoteq 8` on 
 Connect your computer to the piano’s square USB TO HOST socket.
 Choosing **USB · Bösendorfer** during playback starts the piano immediately.
 If paused, press **Play** when ready. Selecting another recording never starts USB playback by itself.
-**Velocity** scales new strikes. Start at 0.60×.
+**Velocity** scales new strikes. The default of 1.00× preserves the estimated velocities.
 **Piano volume** changes the Bösendorfer’s master setting over the local network, even when another output is selected.
 **Quiet** uses the piano’s electronic sound and can still be audible. **Acoustic** lets the hammers strike the strings.
 Pause USB playback and wait one second before changing mode. The piano’s own player must also be stopped.
