@@ -74,7 +74,7 @@ output { text-align: right }
 #stage:fullscreen { display: flex; flex-direction: column; background: #000 }
 #stage:fullscreen #screen { flex: 1; min-height: 0; width: 100%; border-radius: 0 }
 #stage:fullscreen #console { background: var(--paper); padding: 4px 4vw 10px }
-#stage:fullscreen .settings, #stage:fullscreen #warning { display: none }
+#stage:fullscreen .settings { margin-top: 6px; padding-top: 6px }
 #stage:fullscreen .heading, #stage:fullscreen .actions { margin: 0 }
 #stage:fullscreen.idle #console { display: none }
 @media (max-width: 820px) {

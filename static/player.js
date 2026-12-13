@@ -235,6 +235,7 @@ video.oncanplay = () => {
 };
 video.onseeked = () => {
   showTime();
+  send("seek", {time: video.currentTime});
   whenReady();
 };
 video.ontimeupdate = showTime;
