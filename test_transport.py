@@ -56,6 +56,7 @@ def test_cancel_during_count_in_releases_keys(monkeypatch):
 
 
 def test_extract_ids_without_following_arbitrary_urls():
+    assert video_id("Rachmaninov") is None
     assert video_id("https://youtu.be/bVBvn7Ql9NY?t=12") == "bVBvn7Ql9NY"
     assert video_id("https://www.youtube.com/watch?v=bVBvn7Ql9NY") == "bVBvn7Ql9NY"
     assert video_id("https://example.com/watch?v=bVBvn7Ql9NY") is None

@@ -46,7 +46,7 @@ def video_id(query: str) -> str | None:
     elif url.hostname in ("www.youtube.com", "youtube.com", "m.youtube.com"):
         value = parse_qs(url.query).get("v", [""])[0]
     else:
-        value = query
+        return None
     return value if ID.fullmatch(value) else None
 
 
