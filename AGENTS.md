@@ -15,6 +15,7 @@ The [first player map](.scratch/first-player/map.md?f) links the decisions.
 YouTube previews immediately. [Cached recordings](recordings.py?f) give local playback and [FFmpeg](media.py?f) one timeline.
 [Transcription](score.py?f) produces overlapping windows with one owner per attack.
 [Transport](transport.py?f) follows the [browser clock](static/player.js?f) and leads video by the piano delay.
+[ENSPIRE controls](enspire.py?f) verify the piano ID before writes. Keep mode changes separate from USB playback.
 Keep [output cleanup](piano.py?f) inside the playback context.
 Keep [Pianoteq](pianoteq.py?f) in a temporary home with private preferences, even for command-line diagnostics.
 During testing, `--no-prefs` overwrote saved settings. Never rely on that flag for isolation.

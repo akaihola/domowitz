@@ -88,7 +88,16 @@ Otherwise Domowitz tries `.cache/pianoteq/bin/Pianoteq 8`, then `Pianoteq 8` on 
 Connect your computer to the piano’s square USB TO HOST socket.
 Choosing **USB · Bösendorfer** during playback starts the piano immediately.
 If paused, press **Play** when ready. Selecting another recording never starts USB playback by itself.
-Velocity scales new strikes. Start at 0.60×. The piano’s master volume stays unchanged.
+**Velocity** scales new strikes. Start at 0.60×.
+**Piano volume** changes the Bösendorfer’s master setting over the local network, even when another output is selected.
+**Quiet** uses the piano’s electronic sound and can still be audible. **Acoustic** lets the hammers strike the strings.
+Pause USB playback and wait one second before changing mode. The piano’s own player must also be stopped.
+Domowitz checks the instrument on page load, on focus and after each change. It never restores settings automatically.
+If the piano is unreachable, MIDI playback still works over USB.
+
+With USB selected, **Min. lift (ms)** delays pressing sustain again after short lifts. Pause to adjust it.
+Zero preserves the transcription. Compare 150 ms for passages where harmonies blur.
+See [pedal timing and transcription alternatives][transcription] for limitations.
 If soft notes disappear, see [calibrating dynamics][velocity] before increasing the multiplier further.
 
 Pause to adjust piano delay. Use 500 ms with MIDI IN Delay enabled, or start at zero with it disabled.
@@ -205,5 +214,6 @@ echo /.agents/vendor/mattpocock-skills >> .git/info/exclude
 [player]: http://127.0.0.1:18764/
 [model]: https://zenodo.org/records/4034264
 [velocity]: docs/velocity.md?f
+[transcription]: docs/transcription.md?f
 [agents]: AGENTS.md?f
 [smoke]: check_player.py?f
