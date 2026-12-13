@@ -14,7 +14,7 @@ HEADERS = {"Host": f"{app.HOST}:{app.PORT}", "Origin": app.ORIGIN}
 
 
 def test_piano_controls(monkeypatch):
-    state = {
+    state: dict = {
         "vol": {"main": 50},
         "piano": {"quiet": "acoustic"},
         "sbc": {"headphone": "disconnected"},
