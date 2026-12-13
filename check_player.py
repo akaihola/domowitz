@@ -40,6 +40,12 @@ def main() -> None:
         assert page.evaluate("window.copied") == (
             "https://www.youtube.com/watch?v=bVBvn7Ql9NY"
         )
+        page.evaluate(
+            "() => { navigator.clipboard.writeText = async () => { throw Error(); }; }"
+        )
+        page.click("#copy")
+        assert page.locator("#url").is_visible()
+        assert page.evaluate("getSelection().toString() === window.copied")
         assert "autoplay=1" in (
             page.locator("#screen iframe").get_attribute("src") or ""
         )
@@ -225,11 +231,38 @@ def main() -> None:
               updateSound();
               const during = video.muted;
               receive({type:"meter", count:8, sounding:false, at:t + .6});
+              receive({type:"meter", count:9, sounding:true, at:t + .68});
+              video.currentTime = t + .75;
+              updateSound();
+              const bridged = video.muted;
+              receive({type:"meter", count:9, sounding:false, at:t + .76});
               video.currentTime = t + .9;
               updateSound();
-              return [before, during, video.muted];
+              return [before, during, bridged, video.muted];
             }""")
-        ) == [False, True, False]
+        ) == [False, True, True, False]
+        page.locator("#results button").first.click()
+        page.locator("#version").wait_for(state="visible")
+        youtube.locator("body").evaluate(
+            '() => parent.postMessage(JSON.stringify({event: "onError"}), "*")'
+        )
+        page.locator("#screen iframe").wait_for(state="detached")
+        sessions[2].send(json.dumps({"type": "preview", "url": recording}))
+        page.click('#output button[value="preview"]')
+        page.wait_for_function("stream?.currentTime > .1 && playing")
+        page.click("#stop")
+        assert page.evaluate("stream.paused && stream.currentTime === 0")
+        page.click("#play")
+        page.wait_for_function("stream?.currentTime > .1 && playing")
+        page.evaluate(
+            "Object.defineProperty(document, 'hidden', {value:true, configurable:true});"
+            "document.onvisibilitychange(); delete document.hidden"
+        )
+        assert page.evaluate("stream.paused && !playing")
+        assert page.locator("#play").is_enabled()
+        sessions[2].send(json.dumps({"type": "video", "url": recording}))
+        page.wait_for_function("localReady && !video.seeking && video.currentTime > .1")
+        assert page.evaluate("video.paused")
         assert [c["output"] for c in commands if c["type"] == "play"] == ["usb"]
         browser.close()
     print("Preview, silent output, fullscreen, transport and score comparison passed.")

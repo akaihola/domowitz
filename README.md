@@ -146,6 +146,7 @@ A positive offset means the browser reported a position ahead of the server’s 
 Run `uv run pytest` for offline tests. They use a temporary file in place of a USB device.
 With the server running and no recording selected, run `./check_player.py` for the [Chromium test][smoke].
 It downloads the suggested recording and runs muted with silent MIDI output.
+Mute the browser during manual tests too. **Silent test** leaves the original audio audible between passages.
 See [agent notes][agents] for project conventions.
 
 ## Planning

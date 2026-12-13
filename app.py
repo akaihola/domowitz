@@ -281,13 +281,15 @@ class Server:
             while request.path in self.files:
                 if request.transport is None or request.transport.is_closing():
                     break
+                done = path.exists()
                 if stream is None:
+                    source = path if done else partial
                     with suppress(FileNotFoundError):
-                        stream = stack.enter_context(partial.open("rb"))
+                        stream = stack.enter_context(source.open("rb"))
                 chunk = stream.read(128 * 1024) if stream else b""
                 if chunk:
                     await response.write(chunk)
-                elif path.exists():
+                elif done:
                     break
                 else:
                     await asyncio.sleep(0.08)

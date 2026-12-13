@@ -25,7 +25,10 @@ let running = false;
 let changes = [];
 let lastSound;
 function updateSound() {
-  while (changes.length && changes[0].at <= video.currentTime + 0.01) {
+  while (changes.length) {
+    // Mute one tick ahead when the piano delay gives us advance notice.
+    const next = changes[0];
+    if (next.at > video.currentTime + (next.sounding ? 0.04 : 0)) break;
     video.muted = changes.shift().sounding;
   }
 }
@@ -46,6 +49,7 @@ let rebuffer = false;
 let scrubbing = null;
 let idleTimer;
 let embed;
+let declined = false;
 let fallback = false;
 let previewURL;
 let stream;
@@ -68,7 +72,7 @@ $("copy").onclick = async () => {
   }
 };
 
-$("retry").onclick = () => select(selected, retryAt);
+$("retry").onclick = () => select(selected, embed ? previewTime : retryAt);
 let jobURL;
 let jobTimer;
 let enhanced = false;
@@ -111,28 +115,49 @@ function closePreview() {
 }
 
 function startStream() {
-  if (!fallback || !previewURL || stream || document.hidden) return;
+  if (!declined || !previewURL || stream || output !== "preview") return;
   stream = document.createElement("video");
   stream.playsInline = true;
   stream.src = previewURL;
   stream.onplaying = () => {
+    if (stream.paused) return;
     statusLine.textContent = "Preview · downloading for MIDI…";
     playing = true;
     labels();
   };
   stream.ontimeupdate = () => {
     previewTime = stream.currentTime;
+    prioritizePreview();
     showTime();
   };
   $("screen").append(stream);
+  labels();
+  if (fallback && !document.hidden) playStream();
+}
+
+function playStream() {
+  fallback = true;
   const current = stream;
+  const token = run;
   stream.play().catch(() => {
-    if (current === stream) {
+    if (current === stream && token === run && fallback) {
       statusLine.textContent = "Waiting for the local recording…";
       closeStream();
       labels();
     }
   });
+}
+
+function pauseStream(stop = false) {
+  fallback = false;
+  stream.pause();
+  if (stop) {
+    // The chunked response has no byte ranges. Reload to start from zero.
+    stream.load();
+    previewTime = 0;
+    showTime();
+  }
+  pause(stop ? "Stopped" : "Paused");
 }
 
 function closeStream() {
@@ -159,18 +184,17 @@ window.addEventListener("message", event => {
   if (message.event === "onError") {
     mediaEvent("embed_error");
     closePreview();
+    declined = true;
     playing = false;
+    fallback = output === "preview" && previewState !== 0 && previewState !== 2;
     labels();
-    if (previewState === 0 || previewState === 2 || output !== "preview") {
-      statusLine.textContent = localReady ? "Ready · press Play" : "Preparing local playback…";
-      return;
-    }
-    statusLine.textContent = "YouTube declined the embed. Opening local preview…";
-    if (localReady) begin();
-    else {
-      fallback = true;
+    if (localReady) {
+      if (fallback) begin();
+      else statusLine.textContent = "Ready · press Play";
+    } else {
+      statusLine.textContent = fallback ? "YouTube declined the embed. Opening local preview…" :
+        "YouTube preview unavailable · downloading…";
       startStream();
-      labels();
     }
     return;
   }
@@ -285,13 +309,13 @@ function showControls() {
 function labels() {
   $("play").textContent = playing ? "Pause" : "Play";
   const preview = previewControls();
-  $("play").disabled = !localReady && !preview && !stream?.readyState;
+  $("play").disabled = !localReady && !preview && !stream;
   for (const id of ["back", "forward", "seek"]) $(id).disabled = !localReady && !preview;
   $("stop").disabled = !localReady && !embed && !fallback && !stream;
   $("delay").disabled = playing || output === "preview";
   for (const button of outputButtons) {
     button.setAttribute("aria-pressed", String(button.value === output));
-    button.disabled = !localReady && !(embed && button.value === "preview");
+    button.disabled = !localReady && !((embed || declined) && button.value === "preview");
   }
   showControls();
 }
@@ -512,6 +536,7 @@ async function select(item, resumeAt = null) {
   $("retry").hidden = true;
   closePreview();
   previewURL = null;
+  declined = false;
   pause(resumeAt === null ? "Opening YouTube…" : "Reconnecting…");
   const token = ++selection;
   for (const id of controls) $(id).disabled = true;
@@ -560,13 +585,14 @@ async function select(item, resumeAt = null) {
     if (ws !== socket) return;
     retryAt = localReady || embed || stream ? position() : resumeAt || 0;
     closeStream();
+    previewURL = null;
+    declined = false;
     localReady = false;
     $("retry").hidden = false;
     $("progress").textContent = "";
     resetJob("Reconnect to check score guidance");
     fallback = false;
-    pause(error?.includes("Press Play") ? "Playback interrupted. Reconnect to resume." :
-      error || "Disconnected at " + clock(retryAt));
+    pause(error || "Disconnected at " + clock(retryAt));
     $("hint").textContent = "Recording unavailable";
     if (embed && output === "preview") playing = previewState === 1;
     labels();
@@ -610,14 +636,8 @@ video.onwaiting = () => {
 video.onerror = () => pause("Video failed to load. Select another performance.");
 $("play").onclick = () => {
   if (stream) {
-    if (playing) {
-      fallback = false;
-      stream.pause();
-      pause();
-    } else {
-      fallback = true;
-      stream.play().catch(() => {});
-    }
+    if (playing) pauseStream();
+    else playStream();
   } else if (previewControls()) {
     youtubeCommand(playing ? "pauseVideo" : "playVideo");
   } else if (playing) {
@@ -626,6 +646,7 @@ $("play").onclick = () => {
   } else begin();
 };
 $("stop").onclick = () => {
+  if (stream) return pauseStream(true);
   if (previewControls() && !localReady) {
     youtubeCommand("pauseVideo");
     youtubeCommand("seekTo", [0, true]);
@@ -653,6 +674,12 @@ $("seek").onchange = event => seekTo(+event.target.value, scrubbing ?? playing);
 for (const button of outputButtons) {
   button.onclick = () => {
     if (output === button.value && (!embed || !localReady)) return;
+    if (!localReady && declined && button.value === "preview") {
+      setOutput("preview");
+      fallback = true;
+      startStream();
+      return;
+    }
     if (!localReady && embed && button.value === "preview") {
       playing = previewState === 1;
       setOutput("preview");
@@ -680,7 +707,10 @@ for (const name of ["pointermove", "pointerdown", "keydown"]) stage.addEventList
 document.onvisibilitychange = () => {
   if (document.hidden) {
     mediaEvent("hidden");
+    if (stream) return pauseStream();
+    if (embed && !localReady) declined = true;
     closePreview();
+    startStream();
     if (playing) pause();
   }
 };

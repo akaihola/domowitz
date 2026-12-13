@@ -383,3 +383,44 @@ def test_declined_embed_can_stream_during_download(monkeypatch, tmp_path):
                 assert (await client.get(url, headers=HEADERS)).status == 404
 
     asyncio.run(asyncio.wait_for(check(), timeout=4))
+
+
+def test_unexpected_playback_failure_stops_only_the_run(monkeypatch, tmp_path):
+    async def crash(*_args):
+        message = "Synthetic playback failure"
+        raise RuntimeError(message)
+
+    async def check():
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            server = app.Server(pool, None)
+            server.recordings = app.Recordings(tmp_path)
+            async with TestClient(TestServer(app.application(server))) as client:
+                ws = await client.ws_connect(SESSION, headers=HEADERS)
+                play = dict(type="play", output="silent", time=0, delay=0, velocity=1)
+                with monkeypatch.context() as patch:
+                    patch.setattr("app.Playback.play", crash)
+                    await ws.send_json(play | {"run": 1})
+                    while (reply := await ws.receive_json())["type"] != "error":
+                        assert reply["type"] in (
+                            "preview",
+                            "video",
+                            "progress",
+                            "enhancement",
+                        )
+                    assert reply["run"] == 1
+                    assert "Press Play" in reply["message"]
+                await ws.send_json(play | {"run": 2})
+                while (reply := await ws.receive_json())["type"] != "go":
+                    assert reply["type"] in (
+                        "video",
+                        "progress",
+                        "enhancement",
+                        "meter",
+                    )
+                assert reply["run"] == 2
+                await ws.close()
+
+    monkeypatch.setattr("app.media.download", download)
+    monkeypatch.setattr("app.media.decode", decode)
+    monkeypatch.setattr("app.transcribe", lambda *_args: Part([], bytes(500)))
+    asyncio.run(asyncio.wait_for(check(), timeout=4))
