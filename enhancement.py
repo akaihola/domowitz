@@ -206,7 +206,7 @@ class Enhancement:
                 }
             record.write_text(found[0]["threadId"])
         thread_id = record.read_text()
-        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*", thread_id):
+        if not re.fullmatch(r"(?:mcp:)?[a-zA-Z0-9][a-zA-Z0-9-]*", thread_id):
             return {"message": "Invalid T3 thread ID."}
         try:
             result = t3("show", "--messages", "0", thread_id)

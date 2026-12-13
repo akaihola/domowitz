@@ -151,3 +151,18 @@ def test_retry_after_failure_shares_recording(job):
 def test_export_matches_minimum_playable_velocity():
     score = Score({0: Part([Strike(0, 60, 0, 1)], bytes(500))}, duration=3)
     assert strikes(score) == [Strike(0, 60, 1, 1)]
+
+
+def test_reopen_mcp_job_without_duplicate_launch(job):
+    request, thread, cli, folder, _ = job
+    thread["threadId"] = "mcp:00000000-0000-4000-8000-000000000001"
+    record = folder / "thread"
+    record.write_text(thread["threadId"])
+    cli.reset_mock()
+    status = Enhancement(request.path, request.original).status(start=True)
+    assert status["link"] == thread["link"]
+    cli.assert_called_once()
+    assert cli.call_args.args[0][2] == "show"
+    record.write_text("mcp:--help")
+    assert request.status()["message"] == "Invalid T3 thread ID."
+    cli.assert_called_once()
