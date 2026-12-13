@@ -31,7 +31,7 @@ What refinements will the first timing and listening tests suggest?
 Automatic model switching and backfilling remain outside the first pass.
 Live calibration needs the connected piano and Antti’s consent.
 
-[clock]: issues/02-clock.md?f
-[video]: issues/03-video.md?f
-[audio]: issues/01-audio.md?f
-[guidance]: ../../README.md?f#compare-a-score-guided-version
+[clock]: issues/02-clock.md
+[video]: issues/03-video.md
+[audio]: issues/01-audio.md
+[guidance]: ../../README.md#compare-a-score-guided-version

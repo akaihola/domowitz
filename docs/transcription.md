@@ -49,11 +49,11 @@ I did not estimate velocities or pedal depth from this pass.
 
 Keep Kong for immediate playback. [Score enhancement][enhancement] gives Astra the existing notes and a score to check against audio.
 
-[media]: ../media.py?f
-[score]: ../score.py?f
+[media]: ../media.py
+[score]: ../score.py
 [kong]: https://arxiv.org/abs/2010.01815
 [pedals]: https://arxiv.org/pdf/2010.01815#page=6
-[trial]: ../.scratch/first-player/issues/01-audio.md?f
+[trial]: ../.scratch/first-player/issues/01-audio.md
 [grimaud]: https://www.youtube.com/watch?v=8duMwTZ8yUg&t=9s
 [excerpt]: https://www.youtube.com/watch?v=8duMwTZ8yUg&t=45s
 [fang]: https://arxiv.org/abs/2507.04230
@@ -62,5 +62,5 @@ Keep Kong for immediate playback. [Score enhancement][enhancement] gives Astra t
 [basic]: https://github.com/spotify/basic-pitch
 [mt3]: https://github.com/magenta/mt3
 [astra]: https://developers.openai.com/api/docs/models/gpt-6.3-astra
-[enhancement]: ../README.md?f#compare-a-score-guided-version
-[comparison]: comparison.md?f
+[enhancement]: ../README.md#compare-a-score-guided-version
+[comparison]: comparison.md

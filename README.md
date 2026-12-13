@@ -6,6 +6,9 @@ Find a YouTube piano performance, preview it, then watch it while the Bösendorf
 
 ## Run locally
 
+Use uv, Python 3.13, yt-dlp, Node and FFmpeg on x86-64 Linux.
+From the repository root, run
+
 ```bash
 uv run python app.py
 ```
@@ -14,7 +17,6 @@ Open [Domowitz][player] in Chromium on the same computer. Keep the terminal open
 The address `http://localhost:18764/` redirects to the same player.
 If a temporary user service already runs Domowitz, skip startup. Stop that service with `systemctl --user stop domowitz`.
 The first launch installs dependencies and downloads [Kong’s piano model][model] (164 MiB).
-Use uv, Python 3.13, yt-dlp, Node and FFmpeg on x86-64 Linux.
 
 1. Choose Horowitz, search YouTube, or paste a YouTube link. Scroll down for more results.
 2. **Preview audio** is the default output. Choose **Silent test** to check MIDI playback without touching USB.
@@ -89,6 +91,12 @@ Connect your computer to the piano’s square USB TO HOST socket.
 Choosing **USB · Bösendorfer** during playback starts the piano immediately.
 If paused, press **Play** when ready. Selecting another recording never starts USB playback by itself.
 **Velocity** scales new strikes. The default of 1.00× preserves the estimated velocities.
+
+For optional network controls, create `.piano-id` in the repository root and restart Domowitz.
+Enter only the piano’s device ID, `DKV` followed by twelve hexadecimal digits. Omit the `.local` suffix.
+Git ignores this file. Without a valid ID, Domowitz skips network requests to the piano. USB playback remains available.
+Domowitz checks the responding instrument’s ID before reading or changing its settings.
+
 **Piano volume** changes the Bösendorfer’s master setting over the local network, even when another output is selected.
 **Quiet** uses the piano’s electronic sound and can still be audible. **Acoustic** lets the hammers strike the strings.
 Pause USB playback and wait one second before changing mode. The piano’s own player must also be stopped.
@@ -248,12 +256,12 @@ echo /.agents/vendor/mattpocock-skills >> .git/info/exclude
 </details>
 
 [wayfinder]: https://github.com/mattpocock/skills/tree/main/skills/engineering/wayfinder
-[map]: .scratch/first-player/map.md?f
+[map]: .scratch/first-player/map.md
 [player]: http://127.0.0.1:18764/
 [model]: https://zenodo.org/records/4034264
-[velocity]: docs/velocity.md?f
-[transcription]: docs/transcription.md?f
-[agents]: AGENTS.md?f
-[smoke]: check_player.py?f
-[comparison]: docs/comparison.md?f
-[worker]: compare.py?f
+[velocity]: docs/velocity.md
+[transcription]: docs/transcription.md
+[agents]: AGENTS.md
+[smoke]: check_player.py
+[comparison]: docs/comparison.md
+[worker]: compare.py

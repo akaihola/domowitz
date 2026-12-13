@@ -14,9 +14,9 @@ The 150 ms minimum lift leaves this 180 ms gap alone.
 Kong keeps A♭4, E♭4 and C3 down until 14.61, 14.93 and 16.68 seconds respectively.
 Aria ends all three at 13.15 seconds. Lifting the pedal cannot damp strings whose keys remain down.
 
-Compare [Kong’s MIDI][original] with [three earlier releases][edit] around 0:13.
-These 20-second files differ musically only in those three releases.
-The [full set][samples] includes continuous sustain as MIDI controller 64, abbreviated CC64.
+The original experiment isolated these three releases in a 20-second clip.
+To compare in the [player][player], switch between **Original** and **Earlier releases** around 0:13.
+The Fang variants include continuous sustain as MIDI controller 64, abbreviated CC64.
 Use a renderer that supports intermediate CC64 values.
 There is no reference MIDI for this performance. The acoustic effect remains untested.
 
@@ -107,8 +107,8 @@ These are single runs excluding model loading. Kong shared CPU time with another
 The Aria CPU adaptation used greedy decoding and stopped before the unstable window edge.
 These timings cannot predict startup delay or guarantee continuous playback.
 
-The [local experiment][local] keeps the scripts, input and prediction hashes, scores and MIDI.
-[Reproduction instructions][recipe] include pinned revisions and checkpoint hashes.
+The original experiment files and recordings stay local.
+The [comparison worker][worker] lists the model sources and checkpoint hashes.
 The optional comparison dependency group adds the model loader. Ordinary playback needs only the base environment.
 
 </details>
@@ -120,12 +120,8 @@ The optional comparison dependency group adds the model loader. Ordinary playbac
 [maestro]: https://magenta.tensorflow.org/datasets/maestro
 [metrics]: https://mir-eval.readthedocs.io/latest/api/transcription.html
 [tokenizer]: https://github.com/EleutherAI/aria-amt/blob/a1ab73fc901d1759ec3bc173c146b3c6a3040261/amt/tokenizer.py#L98
-[windows]: ../score.py?f
-[local]: ../.library/comparison-2026-12-13/?f
-[recipe]: ../.library/comparison-2026-12-13/README.md?f
-[original]: ../.library/comparison-2026-12-13/grimaud-samples/kong.mid?f
-[edit]: ../.library/comparison-2026-12-13/grimaud-samples/three_releases.mid?f
-[samples]: ../.library/comparison-2026-12-13/grimaud-midi.zip?f
+[windows]: ../score.py
+[worker]: ../compare.py
 [feature]: https://github.com/kunfang98927/PedalDetection/blob/daf49f3b7a3aacd62a57ed6710542c5b017b2495/src/audio2feat.py#L90
 [labels]: https://github.com/kunfang98927/PedalDetection/blob/daf49f3b7a3aacd62a57ed6710542c5b017b2495/src/audio2feat.py#L134
-[player]: ../README.md?f#compare-a-score-guided-version
+[player]: ../README.md#compare-a-score-guided-version
