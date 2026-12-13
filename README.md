@@ -95,7 +95,7 @@ Pause USB playback and wait one second before changing mode. The piano’s own p
 Domowitz checks the instrument on page load, on focus and after each change. It never restores settings automatically.
 If the piano is unreachable, MIDI playback still works over USB.
 
-With USB selected, **Min. lift (ms)** delays pressing sustain again after short lifts. Pause to adjust it.
+With USB and Original selected, **Min. lift (ms)** delays pressing sustain again after short lifts. Pause to adjust it.
 Zero preserves the transcription. Compare 150 ms for passages where harmonies blur.
 See [pedal timing and transcription alternatives][transcription] for limitations.
 If soft notes disappear, see [calibrating dynamics][velocity] before increasing the multiplier.
@@ -110,27 +110,53 @@ On that port, reset pedals 64, 66 and 67 and send All Notes Off on channel 1.
 
 ## Compare a score-guided version
 
-After conversion, choose **Enhance with score** to start a separate T3 Code thread locally.
-It uses GPT-6.3 Astra with high reasoning effort and standard service. This uses your T3 provider allowance.
-The thread looks for a score, aligns it to this performance and checks possible corrections against the recording.
+After conversion, choose **Enhance with score**. For an older score edit, choose **Generate comparisons**.
+This starts one T3 Code thread with GPT-6.3 Astra, using your provider allowance.
+The local models can take as long as the piece or longer. You can listen while they run.
 
-Follow **Open T3 thread**. Answer any questions there, review the result and settle the thread in T3.
-Domowitz checks every twelve seconds while the recording is selected.
-**Original** and **Score-enhanced** appear only after successful completion, settlement and validation of changed notes.
-If no improvement is supported, the original remains available. Check the thread before retrying.
+1. Follow **Open T3 thread**. Astra compares attacks, velocities, releases and pedal tracks against the performance.
+   It also looks for a public score and checks possible changes against the audio.
+2. Review the findings and settle the thread in T3. Domowitz checks every twelve seconds while the recording is selected.
+3. Open **Compare MIDI** and **Astra’s listening notes**. The recommendation never switches playback for you.
+   **Score-enhanced** appears when there is a valid score edit.
+4. Choose Pianoteq or USB and switch versions while listening. Each change releases keys and pedals at the current position.
+   The video waits for the selected piano delay, then resumes at the next attacks. Paused playback stays paused.
+   **Preview audio** always plays the recording.
 
-Switch versions during playback to compare them. Both use the same estimated sustain.
-The choice affects MIDI outputs. **Preview audio** always plays the recording.
+<details>
+<summary>Which differences to listen for</summary>
+
+- **Original** uses the saved Kong notes and pedal. Set the USB minimum lift to zero for a neutral comparison.
+  Other versions ignore this manual setting.
+- **150 ms lift** lengthens short pedal releases on every MIDI output.
+  **Earlier releases** shortens matching Kong notes when Aria ends them at a lift near Kong’s pedal release.
+- **Aria** uses its own notes and pedal. Aria’s notes can already include sustain.
+- **Kong + Fang** and **Aria + Fang** replace the pedal with continuous estimates.
+  The acoustic response to intermediate values remains untested. Aria with Fang may extend notes twice.
+- **Astra edit** uses the reviewed notes with Kong’s pedal. **Astra + Fang** substitutes continuous pedal.
+  **Astra + blended pedal** also clears sustain where Kong and Aria both show pedal up.
+- **Score-enhanced** uses a separate score-guided edit and Kong’s pedal.
+  Some versions can sound identical where the models agree.
+
+See the [measured comparison][comparison] for limitations and the Grimaud listening example.
+
+</details>
 
 <details>
 <summary>Requirements and local files</summary>
 
 Score enhancement requires the T3 command, a running T3 server and this checkout registered as a project.
-The thread runs with the project’s T3 permissions. Its instructions limit work to a private job directory.
-Retries share one recording copy under `.cache/enhancements/`. Each thread keeps its own working files.
-Clearing this directory also removes the shared recording copies.
-Returning to the same recording finds its thread again, including after a server restart and reconversion.
-Deleting a job directory removes its result and association. Wait until the thread finishes before cleanup.
+The thread runs with the project’s T3 permissions. The prompt directs it to work in a private job directory.
+The [worker][worker] uses an isolated environment, lower scheduling priority and four Torch threads.
+Its first run caches about 595 MiB of verified downloads under `.cache/comparison/`.
+It decodes the same video as the player. Aria reads overlapping 30-second windows with 20 seconds of attacks each.
+Fang normalizes each 30-second block separately. Its window centers fall six 10 ms frames after the start.
+Silent padding fills the final block. A dense window exceeding Aria’s token limit fails the job.
+
+Each job saves the original notes and pedal, model outputs and reviewed edits under `.cache/enhancements/`.
+Keep that directory to reopen comparisons after restarting. Retries reuse one recording copy per video hash.
+A previous settled score remains selectable while a new thread runs.
+Invalid results never replace the original. Check the T3 thread before retrying.
 
 </details>
 
@@ -138,7 +164,7 @@ Deleting a job directory removes its result and association. Wait until the thre
 <summary>Timing, accuracy and limits</summary>
 
 - One tab controls playback. Hiding it pauses playback. A stalled video or lost connection stops MIDI output.
-- The server sends channel 1 strikes, explicit releases and estimated on/off sustain.
+- The server sends channel 1 strikes, explicit releases and sustain. Fang variants send intermediate pedal values.
   Audio cannot reveal precise dynamics or pedal depth. Long holds may end early near window edges.
 - A seek or output switch releases all held notes and pedals, then restores estimated sustain and starts at the next attack.
   Video waits through the piano delay on every restart. USB timing still needs a listening test.
@@ -153,7 +179,7 @@ Deleting a job directory removes its result and association. Wait until the thre
 
 If video jumps or stalls, Domowitz releases the keys and pedals. Press **Play** to resume.
 Conversion continues. If the connection closes, choose **Reconnect** to return paused near the last position.
-Reconnect restores **Original**. Choose **Score-enhanced** again when available, then press **Play**.
+Reconnect restores **Original**. Choose your version again when available, then press **Play**.
 When playback catches up with conversion, Domowitz waits for more notes and restarts automatically.
 
 A systemd user service writes to the user journal. To inspect the last 15 minutes, run
@@ -178,6 +204,14 @@ A positive offset means the browser reported a position ahead of the server’s 
 ## Development
 
 Run `uv run pytest` for offline tests. They use a temporary file in place of a USB device.
+Run `uv run --script check_player.py --comparison` for the muted version-switch test.
+It intercepts every request, including T3, media and the piano.
+With the saved Grimaud experiment and models cached, run the optional model check.
+
+```bash
+DOMOWITZ_MODEL_TEST=1 OMP_NUM_THREADS=4 uv run --locked --isolated --group comparison pytest test_compare.py
+```
+
 With the server running and no recording selected, run `./check_player.py` for the [Chromium test][smoke].
 It downloads the suggested recording and runs muted with silent MIDI output.
 Mute the browser during manual tests too. **Silent test** leaves the original audio audible between passages.
@@ -217,3 +251,5 @@ echo /.agents/vendor/mattpocock-skills >> .git/info/exclude
 [transcription]: docs/transcription.md?f
 [agents]: AGENTS.md?f
 [smoke]: check_player.py?f
+[comparison]: docs/comparison.md?f
+[worker]: compare.py?f

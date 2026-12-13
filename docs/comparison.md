@@ -3,7 +3,7 @@
 Keep [Kong][kong] for immediate playback. It found the most recorded attacks.
 [Aria-AMT][aria] came closer on strike velocity. Its endings also suggest a fix for Grimaud.
 [Fang][fang] estimated intermediate pedal positions but matched fewer lifts.
-The player still sends binary sustain.
+The [player][player] uses binary sustain by default. Variants with Fang can send intermediate values.
 
 ## The Grimaud chord change
 
@@ -109,7 +109,7 @@ These timings cannot predict startup delay or guarantee continuous playback.
 
 The [local experiment][local] keeps the scripts, input and prediction hashes, scores and MIDI.
 [Reproduction instructions][recipe] include pinned revisions and checkpoint hashes.
-The player and its dependency lock remain independent of these experiments.
+The optional comparison dependency group adds the model loader. Ordinary playback needs only the base environment.
 
 </details>
 
@@ -128,3 +128,4 @@ The player and its dependency lock remain independent of these experiments.
 [samples]: ../.library/comparison-2026-12-13/grimaud-midi.zip?f
 [feature]: https://github.com/kunfang98927/PedalDetection/blob/daf49f3b7a3aacd62a57ed6710542c5b017b2495/src/audio2feat.py#L90
 [labels]: https://github.com/kunfang98927/PedalDetection/blob/daf49f3b7a3aacd62a57ed6710542c5b017b2495/src/audio2feat.py#L134
+[player]: ../README.md?f#compare-a-score-guided-version

@@ -10,7 +10,9 @@ The [local comparison][comparison] found Kong strongest on attacks and Aria clos
 ## Why pedal releases can sound muddy
 
 The [model][pedals] learned two sustain states. A probability of 0.5 does not mean half pedal.
-Every 10 ms we compare the probability with 0.5. USB sends controller 64 with 127 down and zero up.
+Every 10 ms we compare the probability with 0.5. Original playback sends controller 64 with 127 down and zero up.
+[Fang variants][comparison] send intermediate values. For the sound meter, 64 or above counts as down.
+Playback suppresses changes below three units except threshold crossings and endpoints.
 
 In [Grimaud’s Beethoven Op. 110][grimaud], the first lift starts at 13.14 seconds and lasts 180 ms.
 Seven keys remain down throughout it, including adjacent G and A-flat.
