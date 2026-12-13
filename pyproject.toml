@@ -1,0 +1,26 @@
+[project]
+name = "domowitz"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "aiohttp>=3.12",
+    "audioread",
+    "numpy",
+    "piano-transcription-inference==0.0.6",
+    "torch>=2.6",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-kwparametrize"]
+
+[tool.uv]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+constraint-dependencies = ["playwright~=1.64.0"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
