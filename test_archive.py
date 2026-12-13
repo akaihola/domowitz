@@ -26,3 +26,12 @@ def test_window_resume_and_midi_export(tmp_path):
     ]
     assert track[0].control == 64 and track[0].value == 127
     assert track[-2].value == 0
+
+
+def test_promoted_seconds_remain_distinct(tmp_path):
+    archive = Archive(tmp_path, "id", "original")
+    archive.append(10, 4, Part([], bytes(100)))
+    archive.append(10, 5, Part([Strike(5.5, 65, 50, 5.7)], bytes([1]) * 100))
+    score = archive.restore()
+    assert set(score.parts) == {4, 5}
+    assert score.parts[5].notes[0].key == 65

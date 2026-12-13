@@ -13,6 +13,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
+import growing
 import media
 import pianoteq
 from archive import Archive
@@ -241,12 +242,21 @@ class Session:
                 await self.resources.aclose()
 
 
+def next_second(score: Score) -> int:
+    total = math.ceil(score.duration)
+    index = score.priority % total
+    while index in score.parts:
+        index = (index + 1) % total
+    return index
+
+
 class Server:
     def __init__(self, worker: ThreadPoolExecutor, model):
         self.worker = worker
         self.model = model
         self.active: web.WebSocketResponse | None = None
         self.files: dict[str, Path] = {}
+        self.sizes: dict[str, int] = {}
         self.recordings = Recordings()
         self.release_warning: str | None = None
         self.enhancements: dict[str, Enhancement] = {}
@@ -278,8 +288,16 @@ class Server:
         if path.is_file():
             return web.FileResponse(path)
 
+        if request.path in self.sizes:
+            return await growing.serve(
+                request,
+                path,
+                self.sizes[request.path],
+                lambda: request.path in self.files,
+            )
+
         # A declined embed can play the opening of a fast-start MP4 while
-        # yt-dlp writes it. Only the finished file supports seeking and MIDI.
+        # yt-dlp writes it. Use this until we know the byte length.
         partial = path.with_suffix(".mp4.part")
         response = web.StreamResponse(
             headers={
@@ -308,6 +326,110 @@ class Server:
                     await asyncio.sleep(0.08)
         return response
 
+    async def progress(self, session: Session):
+        score = session.score
+        spans = []
+        for second in sorted(score.parts):
+            if spans and spans[-1][1] == second:
+                spans[-1][1] += 1
+            else:
+                spans.append([second, second + 1])
+        await session.ws.send_json(
+            {
+                "type": "progress",
+                "done": len(score.parts),
+                "total": math.ceil(score.duration),
+                "duration": score.duration,
+                "spans": spans,
+            }
+        )
+
+    async def convert_part(self, session: Session, audio, index: int, archive: Archive):
+        score = session.score
+        queued = time.monotonic()
+        part, began = await asyncio.get_running_loop().run_in_executor(
+            self.worker, self.convert, audio, index
+        )
+        await asyncio.to_thread(archive.append, score.duration, index, part)
+        score.add_window(index, part)
+        LOG.info(
+            "%s converted start=%d queue=%.3f elapsed=%.3f priority=%d done=%d/%d",
+            session.tag,
+            index,
+            began - queued,
+            time.monotonic() - began,
+            score.priority,
+            len(score.parts),
+            math.ceil(score.duration),
+        )
+        await self.progress(session)
+
+    async def opening(
+        self, session: Session, path: Path, url: str, download: asyncio.Task
+    ):
+        # Wait for the MP4 index and some audio. Never pad at a temporary EOF.
+        partial = path.with_suffix(".mp4.part")
+        score = session.score
+        last_size = 0
+        while not download.done():
+            await asyncio.wait([download], timeout=0.15)
+            if download.done():
+                return
+            try:
+                length = partial.stat().st_size
+                if length < last_size + 128 * 1024:
+                    continue
+                last_size = length
+                size = media.fast_start_size(partial)
+                if not size:
+                    continue
+                duration = await media.duration(partial)
+                if not 0 < duration <= 1800:
+                    return
+            except (ValueError, FileNotFoundError, TimeoutError):
+                continue
+            if download.done():
+                return
+            try:
+                with partial.open("rb") as source:
+                    header = source.read(128 * 1024)
+            except FileNotFoundError:
+                return
+            self.sizes[url] = size
+            score.duration = duration
+            await session.ws.send_json(
+                {"type": "video", "url": url + "?growing", "growing": True}
+            )
+            LOG.info("%s progressive bytes=%d size=%d", session.tag, length, size)
+            # Interrupted openings use a separate index keyed by the exact prefix.
+            digest = "opening-" + hashlib.sha256(header).hexdigest()
+            archive = Archive(self.recordings.library, path.stem, digest)
+            saved = await asyncio.to_thread(archive.restore)
+            if saved.duration == duration:
+                score.parts = saved.parts
+                await self.progress(session)
+            audio = None
+            last_size = 0
+            while not download.done() and len(score.parts) < math.ceil(duration):
+                index = next_second(score)
+                if audio is None or len(audio) < (index + 10) * RATE:
+                    try:
+                        length = partial.stat().st_size
+                    except FileNotFoundError:
+                        return
+                    if length < last_size + 128 * 1024:
+                        await asyncio.wait([download], timeout=0.2)
+                        continue
+                    last_size = length
+                    try:
+                        audio = await media.decode(partial)
+                    except (FileNotFoundError, ValueError):
+                        continue
+                    if len(audio) < (index + 10) * RATE:
+                        continue
+                await self.convert_part(session, audio, index, archive)
+            return
+
     async def prepare(self, session: Session, identifier: str, path: Path) -> None:
         started = time.monotonic()
         cached = path.is_file()
@@ -321,9 +443,17 @@ class Server:
         self.files[url] = path
         if not cached:
             await session.ws.send_json({"type": "preview", "url": url})
-            await media.download(identifier, path)
+            download = asyncio.create_task(media.download(identifier, path))
+            try:
+                await self.opening(session, path, url, download)
+                await download
+            finally:
+                await cancel(download)
         LOG.info("%s video_ready elapsed=%.3f", session.tag, time.monotonic() - started)
-        await session.ws.send_json({"type": "video", "url": url})
+        if url in self.sizes and path.stat().st_size == self.sizes[url]:
+            await session.ws.send_json({"type": "downloaded"})
+        else:
+            await session.ws.send_json({"type": "video", "url": url})
         score = session.score
 
         def load():
@@ -333,14 +463,21 @@ class Server:
             return archive, archive.restore()
 
         archive, saved = await asyncio.to_thread(load)
-        score.duration = saved.duration
-        score.parts = saved.parts
+        if score.parts:
+            # Commit the opening under the final content hash without interrupting playback.
+            for second, part in score.parts.items():
+                if second not in saved.parts:
+                    await asyncio.to_thread(
+                        archive.append, score.duration, second, part
+                    )
+            for second, part in saved.parts.items():
+                score.parts.setdefault(second, part)
+        elif saved.duration:
+            score.duration = saved.duration
+            score.parts = saved.parts
         if score.duration:
-            total = math.ceil(score.duration)
-            await session.ws.send_json(
-                {"type": "progress", "done": len(score.parts), "total": total}
-            )
-            if len(score.parts) == total:
+            await self.progress(session)
+            if saved.duration and len(score.parts) == math.ceil(score.duration):
                 await asyncio.to_thread(archive.export, score)
                 return
         try:
@@ -356,35 +493,8 @@ class Server:
             time.monotonic() - started,
         )
         total = math.ceil(score.duration)
-        loop = asyncio.get_running_loop()
         while len(score.parts) < total:
-            # After a skip, finish the current window and jump to the new playhead.
-            index = score.priority % total
-            while index in score.parts:
-                index = (index + 1) % total
-            queued = time.monotonic()
-            part, began = await loop.run_in_executor(
-                self.worker, self.convert, audio, index
-            )
-            await asyncio.to_thread(archive.append, score.duration, index, part)
-            score.add_window(index, part)
-            LOG.info(
-                "%s converted start=%d queue=%.3f elapsed=%.3f priority=%d done=%d/%d",
-                session.tag,
-                index,
-                began - queued,
-                time.monotonic() - began,
-                score.priority,
-                len(score.parts),
-                total,
-            )
-            await session.ws.send_json(
-                {
-                    "type": "progress",
-                    "done": len(score.parts),
-                    "total": total,
-                }
-            )
+            await self.convert_part(session, audio, next_second(score), archive)
 
         await asyncio.to_thread(archive.export, score)
 
@@ -462,6 +572,7 @@ class Server:
             )
             self.enhancements.clear()
             self.files.clear()
+            self.sizes.clear()
             self.active = None
             await ws.close()
         return ws

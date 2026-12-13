@@ -28,9 +28,11 @@ class Archive:
                     break
                 duration, start, notes, pedal = json.loads(line)
                 score.duration = duration
-                score.add_window(
-                    start, Part([Strike(*note) for note in notes], bytes.fromhex(pedal))
-                )
+                part = Part([Strike(*note) for note in notes], bytes.fromhex(pedal))
+                if len(part.sustain) == 100:
+                    score.parts.setdefault(start, part)
+                else:
+                    score.add_window(start, part)
         return score
 
     def append(self, duration: float, start: int, part: Part) -> None:

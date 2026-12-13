@@ -113,3 +113,35 @@ async def decode(path: Path) -> np.ndarray:
         message = "This video has no playable audio."
         raise ValueError(message)
     return np.frombuffer(data, dtype=np.float32)
+
+
+def fast_start_size(path: Path) -> int | None:
+    """Recognize the single media box layout of YouTube's progressive MP4."""
+    with path.open("rb") as source:
+        for expected in (b"ftyp", b"moov", b"mdat"):
+            offset = source.tell()
+            size = int.from_bytes(source.read(4), "big")
+            if source.read(4) != expected:
+                return None
+            if size == 1:
+                size = int.from_bytes(source.read(8), "big")
+            if size < source.tell() - offset or offset + size > 300 * 1024**2:
+                return None
+            source.seek(offset + size)
+        return source.tell()
+
+
+async def duration(path: Path) -> float:
+    return float(
+        await run(
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=nw=1:nk=1",
+            str(path),
+            timeout=5,
+        )
+    )

@@ -425,3 +425,62 @@ def test_unexpected_playback_failure_stops_only_the_run(monkeypatch, tmp_path):
     monkeypatch.setattr("app.media.decode", decode)
     monkeypatch.setattr("app.transcribe", lambda *_args: Part([], bytes(500)))
     asyncio.run(asyncio.wait_for(check(), timeout=4))
+
+
+def test_growing_mp4_supports_ranges_and_conversion_before_eof(monkeypatch, tmp_path):
+    async def check():
+        finish = asyncio.Event()
+        header = (
+            b"\x00\x00\x00\x08ftyp\x00\x00\x00\x08moov"
+            + (200008).to_bytes(4, "big")
+            + b"mdat"
+        )
+
+        async def fetch(_identifier, path):
+            partial = path.with_suffix(".mp4.part")
+            partial.write_bytes(header + bytes(150000))
+            await finish.wait()
+            with partial.open("ab") as stream:
+                stream.write(bytes(49997) + b"end")
+            partial.rename(path)
+
+        async def length(_path):
+            return 15
+
+        async def decode_prefix(path):
+            return np.zeros((12 if path.suffix == ".part" else 15) * RATE)
+
+        monkeypatch.setattr("app.media.download", fetch)
+        monkeypatch.setattr("app.media.duration", length)
+        monkeypatch.setattr("app.media.decode", decode_prefix)
+        monkeypatch.setattr("app.transcribe", lambda *_: Part([], bytes(500)))
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            server = app.Server(pool, None)
+            server.recordings = app.Recordings(tmp_path)
+            async with TestClient(TestServer(app.application(server))) as client:
+                ws = await client.ws_connect(SESSION, headers=HEADERS)
+                await ws.receive_json()
+                video = await ws.receive_json()
+                assert video["growing"]
+                url = video["url"]
+                assert (
+                    await client.head(url, headers=HEADERS)
+                ).content_length == 200024
+                response = await client.get(
+                    url, headers=HEADERS | {"Range": "bytes=4-7"}
+                )
+                assert response.status == 206 and await response.read() == b"ftyp"
+                assert (
+                    await client.get(url, headers=HEADERS | {"Range": "bytes=300000-"})
+                ).status == 416
+                assert (await ws.receive_json())["spans"] == [[0, 5]]
+                tail = await client.get(url, headers=HEADERS | {"Range": "bytes=-3"})
+                assert tail.status == 206
+                finish.set()
+                assert await tail.read() == b"end"
+                assert (await ws.receive_json())["type"] == "downloaded"
+                while (reply := await ws.receive_json())["type"] != "enhancement":
+                    assert reply["type"] == "progress"
+                await ws.close()
+
+    asyncio.run(asyncio.wait_for(check(), timeout=5))

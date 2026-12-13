@@ -15,6 +15,7 @@ const outputs = {
 let output = "preview";
 let playing = false;
 let localReady = false;
+let downloading = false;
 let previewTime = 0;
 let previewState;
 let previewSecond = -1;
@@ -377,6 +378,18 @@ function whenReady() {
     statusLine.textContent = "Waiting for video…";
     return;
   }
+  if (downloading && output !== "preview") {
+    const ranges = video.buffered;
+    const needed = Math.min(video.duration - .1, video.currentTime + 3);
+    let ready = false;
+    for (let i = 0; i < ranges.length; ++i) {
+      if (ranges.start(i) <= video.currentTime + .1 && ranges.end(i) >= needed) ready = true;
+    }
+    if (!ready) {
+      statusLine.textContent = "Buffering video…";
+      return;
+    }
+  }
   awaitingMedia = false;
   if (output === "preview") {
     statusLine.textContent = "Preview · video sound only";
@@ -486,7 +499,19 @@ function receive(data) {
       previewURL = data.url;
       startStream();
       break;
+    case "downloaded":
+      downloading = false;
+      whenReady();
+      break;
     case "video":
+      downloading = Boolean(data.growing);
+      if (video.src && !downloading) {
+        previewTime = video.currentTime;
+        closePreview();
+        pause("Recording changed · press Play");
+        localReady = false;
+        labels();
+      }
       previewURL = null;
       video.src = data.url;
       break;
@@ -529,6 +554,7 @@ function receive(data) {
 
 async function select(item, resumeAt = null) {
   selected = item;
+  downloading = false;
   $("copy").disabled = false;
   $("copy").textContent = "Copy YouTube URL";
   $("url").hidden = true;
@@ -617,6 +643,7 @@ video.oncanplay = () => {
   if (fallback && output === "preview") begin();
   whenReady();
 };
+video.onprogress = whenReady;
 video.onseeked = () => {
   showTime();
   send("seek", {time: video.currentTime});
