@@ -17,6 +17,7 @@ let playing = false;
 let localReady = false;
 let previewTime = 0;
 let previewPaused = false;
+let previewSecond = -1;
 let socket;
 let run = 0;
 let running = false;
@@ -34,6 +35,7 @@ const youtube = "https://www.youtube.com";
 function openPreview(item) {
   previewTime = 0;
   previewPaused = false;
+  previewSecond = -1;
   embed = document.createElement("iframe");
   embed.title = item.title;
   embed.dataset.video = item.id;
@@ -71,7 +73,10 @@ window.addEventListener("message", event => {
     closePreview();
     playing = false;
     labels();
-    if (previewPaused) return;
+    if (previewPaused || output !== "preview") {
+      statusLine.textContent = localReady ? "Ready · press Play" : "Preparing local playback…";
+      return;
+    }
     statusLine.textContent = "YouTube declined the embed. Opening local preview…";
     if (localReady) begin();
     else fallback = true;
@@ -86,12 +91,14 @@ window.addEventListener("message", event => {
   if (info?.videoData?.video_id && info.videoData.video_id !== embed.dataset.video) return;
   if (Number.isFinite(info?.currentTime) && info.currentTime >= 0) {
     previewTime = info.currentTime;
+    prioritizePreview();
     showTime();
   }
   const state = message.event === "onStateChange" ? info : info?.playerState;
   if ([0, 1, 2].includes(state)) {
-    playing = state === 1;
-    previewPaused = !playing;
+    // A remembered MIDI destination must never turn embed autoplay into MIDI.
+    previewPaused = state !== 1;
+    playing = !previewPaused && output === "preview";
     labels();
   }
 });
@@ -150,6 +157,15 @@ $("search").onsubmit = async event => {
 function send(type, fields = {}) {
   if (socket?.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({type, run, velocity: +$("velocity").value, ...fields}));
+  }
+}
+
+function prioritizePreview() {
+  if (!embed && !(playing && output === "preview")) return;
+  const time = position();
+  if (socket?.readyState === WebSocket.OPEN && Math.floor(time) !== previewSecond) {
+    previewSecond = Math.floor(time);
+    send("seek", {time});
   }
 }
 
@@ -361,7 +377,7 @@ async function select(item) {
   const token = ++selection;
   for (const id of controls) $(id).disabled = true;
   localReady = false;
-  setOutput("preview");
+  labels();
   resetJob("Available after conversion");
   $("title").textContent = item.title;
   $("cover").hidden = false;
@@ -385,6 +401,7 @@ async function select(item) {
   const ws = new WebSocket("ws://" + location.host + "/session/" + item.id);
   socket = ws;
   let error;
+  ws.onopen = () => { if (ws === socket) prioritizePreview(); };
   ws.onmessage = event => {
     const data = JSON.parse(event.data);
     if (data.type === "error" && data.run === undefined) error = data.message;
@@ -412,10 +429,11 @@ video.oncanplay = () => {
     $("seek").max = video.duration;
     for (const id of controls) $(id).disabled = false;
     labels();
-    statusLine.textContent = embed ? "YouTube preview · local playback ready" : "Ready";
+    statusLine.textContent = output !== "preview" ? "Press Play for " + outputs[output].label :
+      embed ? "YouTube preview · local playback ready" : "Ready";
     $("progress").textContent ||= "Transcribing…";
   }
-  if (fallback) begin();
+  if (fallback && output === "preview") begin();
   whenReady();
 };
 video.onseeked = () => {
@@ -423,7 +441,10 @@ video.onseeked = () => {
   send("seek", {time: video.currentTime});
   whenReady();
 };
-video.ontimeupdate = showTime;
+video.ontimeupdate = () => {
+  prioritizePreview();
+  showTime();
+};
 video.onended = () => pause("End of recording");
 video.onpause = () => {
   if (running && video.paused && !video.ended) pause();

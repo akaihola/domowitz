@@ -76,16 +76,28 @@ def main() -> None:
             '() => parent.postMessage(JSON.stringify({event: "infoDelivery", '
             'info: {currentTime: 8, playerState: 1}}), "*")'
         )
-        page.wait_for_function(
-            "document.querySelector('#play').textContent === 'Pause'"
+        page.wait_for_function("document.querySelector('#position').innerText==='0:08'")
+        assert (
+            page.locator('#output [aria-pressed="true"]').inner_text() == "Silent test"
         )
-        page.click('#output button[value="silent"]')
+        assert page.locator("#play").inner_text() == "Play"
+        page.click("#play")
         page.wait_for_function("video.currentTime >= 8 && !video.paused && video.muted")
         assert starts[-1]["time"] == 8
         page.click("#stop")
         assert all(message["output"] == "silent" for message in starts)
         # A fresh selection with a stub session cannot dispatch a real T3 job.
         calls = []
+        sessions = []
+        commands = []
+        recording = page.evaluate(
+            "async () => URL.createObjectURL(await (await fetch(video.src)).blob())"
+        )
+
+        def mock_session(ws):
+            sessions.append(ws)
+            ws.on_message(lambda data: commands.append(json.loads(data)))
+            ws.send(json.dumps({"type": "enhancement", "url": "/fake-job"}))
 
         def job(route):
             calls.append(route.request.method)
@@ -96,19 +108,15 @@ def main() -> None:
             else:
                 route.fulfill(json={"ready": True})
 
-        page.route_web_socket(
-            "**/session/**",
-            lambda ws: ws.send(json.dumps({"type": "enhancement", "url": "/fake-job"})),
-        )
+        page.route_web_socket("**/session/**", mock_session)
         page.route("**/fake-job", job)
         page.locator("#results button").first.click()
         youtube.locator("body").evaluate(
             '() => parent.postMessage(JSON.stringify({event: "onStateChange", '
             'info: 1}), "*")'
         )
-        page.wait_for_function(
-            "document.querySelector('#play').textContent === 'Pause'"
-        )
+        page.wait_for_function("!document.querySelector('#enhance').disabled")
+        assert len(sessions) == 1
         assert page.locator("#play").is_disabled()
         assert page.locator("#output button:disabled").count() == 4
         page.click("#enhance")
@@ -121,6 +129,36 @@ def main() -> None:
         assert page.locator('#version [aria-pressed="true"]').inner_text() == (
             "Score-enhanced"
         )
+        # Exercise remembered USB only on intercepted sockets, with no server.
+        sessions[0].send(json.dumps({"type": "video", "url": recording}))
+        page.wait_for_function("!document.querySelector('#play').disabled")
+        page.click("#stop")
+        page.click('#output button[value="usb"]')
+        page.locator("#results button").first.click()
+        page.locator("#version").wait_for(state="visible")
+        assert len(sessions) == 2
+        assert (
+            page.locator('#output [aria-pressed="true"]').get_attribute("value")
+            == "usb"
+        )
+        sessions[1].send(json.dumps({"type": "video", "url": recording}))
+        page.wait_for_function("!document.querySelector('#play').disabled")
+        youtube.locator("body").evaluate(
+            '() => parent.postMessage(JSON.stringify({event: "onStateChange", '
+            'info: 1}), "*")'
+        )
+        page.click('#version button[value="enhanced"]')
+        youtube.locator("body").evaluate(
+            '() => parent.postMessage(JSON.stringify({event: "onError"}), "*")'
+        )
+        page.locator("#screen iframe").wait_for(state="detached")
+        page.click("#forward")
+        page.wait_for_function("video.currentTime >= 10 && !video.seeking")
+        assert page.evaluate("video.paused")
+        assert not any(c["type"] == "play" for c in commands)
+        page.click("#play")
+        page.wait_for_function("document.querySelector('#play').innerText === 'Pause'")
+        assert [c["output"] for c in commands if c["type"] == "play"] == ["usb"]
         browser.close()
     print("Preview, silent output, fullscreen, transport and score comparison passed.")
 
