@@ -109,16 +109,16 @@ class Session:
             {"type": "error", "run": player.run, "message": message}
         )
 
-    async def perform(self, player: Playback, enhanced: bool = False) -> None:
+    async def perform(self, player: Playback, version: str = "original") -> None:
         started = time.monotonic()
         tag = f"{self.tag} run={player.run} output={player.destination}"
         LOG.info(
-            "%s play at=%.3f delay=%.3f velocity=%.2f enhanced=%s rebuffer=%s",
+            "%s play at=%.3f delay=%.3f velocity=%.2f version=%s rebuffer=%s",
             tag,
             player.start,
             player.delay,
             player.velocity,
-            enhanced,
+            version,
             player.rebuffer,
         )
 
@@ -134,12 +134,14 @@ class Session:
             await self.ws.send_json({"type": kind, "run": player.run, **fields})
 
         try:
-            score = self.score
-            if enhanced:
-                if not self.enhancement or not self.enhancement.enhanced:
-                    message = "Enhanced notes are unavailable."
-                    raise ValueError(message)
-                score = self.enhancement.enhanced
+            versions = self.enhancement.versions if self.enhancement else {}
+            if not isinstance(version, str) or (
+                version != "original" and version not in versions
+            ):
+                raise ValueError("This MIDI version is unavailable.")
+            score = versions.get(version, self.score)
+            if version != "original":
+                player.min_lift = 0
             send = None
             if player.destination == "pianoteq":
                 if self.instrument is None:
@@ -245,7 +247,15 @@ class Session:
                     if action == "play":
                         self.player = Playback(command)
                         self.task = asyncio.create_task(
-                            self.perform(self.player, command.get("enhanced") is True)
+                            self.perform(
+                                self.player,
+                                command.get(
+                                    "version",
+                                    "enhanced"
+                                    if command.get("enhanced") is True
+                                    else "original",
+                                ),
+                            )
                         )
                 elif action == "seek":
                     self.score.priority = int(float(command["time"]))

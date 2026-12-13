@@ -47,7 +47,10 @@ async def decode(_path):
 
 
 @pytest.mark.kwparametrize(
-    dict(action="stop"), dict(action="disconnect"), dict(action="switch")
+    dict(action="stop"),
+    dict(action="disconnect"),
+    dict(action="switch"),
+    dict(action="invalid"),
 )
 def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, action):
     device = tmp_path / "fake-midi"
@@ -92,7 +95,7 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, action):
         assert (await ws.receive_json())["count"] == 1
         if action == "switch":
             job = server.enhancements[url]
-            job.enhanced = app.Score(
+            job.versions["enhanced"] = app.Score(
                 {0: Part([Strike(0, 60, 75, 2), Strike(0, 63, 71, 2)], bytes(500))},
                 duration=3,
             )
@@ -104,10 +107,25 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, action):
                     "delay": 0.1,
                     "velocity": 0.5,
                     "run": 2,
-                    "enhanced": True,
+                    "version": "enhanced",
                 }
             )
             assert (await ws.receive_json())["count"] == 2
+            assert device.read_bytes().endswith(b"\xb0{\0")
+        if action == "invalid":
+            await ws.send_json(
+                dict(
+                    type="play",
+                    version="unknown",
+                    time=0,
+                    output="usb",
+                    delay=0.1,
+                    velocity=1,
+                    run=2,
+                )
+            )
+            error = await ws.receive_json()
+            assert error["type"] == "error" and "unavailable" in error["message"]
             assert device.read_bytes().endswith(b"\xb0{\0")
         if action == "stop":
             await ws.send_json({"type": "stop"})
