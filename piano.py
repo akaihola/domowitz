@@ -31,6 +31,10 @@ def write_message(fd: int, data: bytes) -> None:
         data = data[written:]
 
 
+class ReleaseError(OSError):
+    """The output failed during cleanup, even if a newer run has started."""
+
+
 class Piano:
     def __init__(self, send: Callable[[bytes], None], start: float):
         self.send = send
@@ -84,7 +88,7 @@ class Piano:
                 failure = exc
         if failure:
             message = f"Could not release all keys and pedals: {failure}"
-            raise OSError(message) from failure
+            raise ReleaseError(message) from failure
         self.held.clear()
         self.pedal = False
 

@@ -88,6 +88,9 @@ def test_release_failure_closes_local_instrument():
         await task
         stopped.assert_called_once()
         assert session.instrument is None
+        error = socket.send_json.call_args.args[0]
+        assert error["type"] == "releaseError"
+        assert "run" not in error
 
     asyncio.run(asyncio.wait_for(check(), timeout=1))
 

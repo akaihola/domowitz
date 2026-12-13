@@ -1,9 +1,11 @@
 """Loopback player. One WebSocket owns one selection and its transport."""
 
 import asyncio
+import logging
 import math
 import secrets
 import signal
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack, suppress
 from pathlib import Path
@@ -13,10 +15,12 @@ from aiohttp import WSMsgType, web
 import media
 import pianoteq
 from enhancement import Enhancement
+from piano import ReleaseError
 from recordings import Recordings
 from score import PART, RATE, load_model, transcribe
 from transport import Playback, Score
 
+LOG = logging.getLogger("domowitz")
 HOST = "127.0.0.1"
 PORT = 18764
 ORIGIN = f"http://{HOST}:{PORT}"
@@ -55,14 +59,26 @@ async def cancel(task: asyncio.Task | None) -> None:
 
 
 class Session:
-    def __init__(self, ws: web.WebSocketResponse, score: Score):
+    def __init__(self, ws: web.WebSocketResponse, score: Score, identifier: str = "-"):
         self.ws = ws
+        self.tag = f"session={secrets.token_hex(4)} video={identifier}"
         self.score = score
         self.enhancement: Enhancement | None = None
         self.player: Playback | None = None
         self.task: asyncio.Task | None = None
         self.resources = AsyncExitStack()
         self.instrument: pianoteq.Pianoteq | None = None
+
+    async def interrupt(self, message: str) -> None:
+        player = self.player
+        if not player:
+            return
+        await cancel(self.task)
+        self.task = None
+        self.player = None
+        await self.ws.send_json(
+            {"type": "error", "run": player.run, "message": message}
+        )
 
     async def perform(self, player: Playback, enhanced: bool = False) -> None:
         async def notify(kind: str, **fields):
@@ -85,18 +101,27 @@ class Session:
                 send = self.instrument.send
             await player.play(score, notify, send)
         except (ValueError, OSError) as exc:
-            if player.destination == "pianoteq":
+            if player.destination == "pianoteq" and isinstance(exc, OSError):
                 # If release itself failed, ending the synth silences held notes.
                 self.instrument = None
                 await self.resources.aclose()
-            await notify("error", message=str(exc))
+            if isinstance(exc, ReleaseError):
+                await self.ws.send_json({"type": "releaseError", "message": str(exc)})
+            else:
+                await notify("error", message=str(exc))
         finally:
             self.player = None
 
     async def commands(self) -> None:
         try:
             while True:
-                msg = await self.ws.receive(timeout=1 if self.player else None)
+                try:
+                    msg = await self.ws.receive(timeout=1 if self.player else None)
+                except TimeoutError:
+                    # A run can finish while receive is already waiting.
+                    if self.player:
+                        await self.interrupt("Video clock lost. Press Play to resume.")
+                    continue
                 if msg.type != WSMsgType.TEXT:
                     return
                 command = msg.json()
@@ -115,9 +140,10 @@ class Session:
                 elif self.player and self.player.run == command["run"]:
                     self.player.velocity = float(command["velocity"])
                     if action == "clock":
-                        self.player.sync(
-                            float(command["time"]), asyncio.get_running_loop().time()
-                        )
+                        try:
+                            self.player.sync(float(command["time"]), time.monotonic())
+                        except ValueError as exc:
+                            await self.interrupt(str(exc))
         finally:
             try:
                 await cancel(self.task)
@@ -206,7 +232,7 @@ class Server:
         self.active = ws
         try:
             path, score = self.recordings.select(identifier)
-            session = Session(ws, score)
+            session = Session(ws, score, identifier)
             commands = asyncio.create_task(session.commands())
             prepare = asyncio.create_task(self.prepare(session, identifier, path))
             try:
@@ -222,8 +248,10 @@ class Server:
                         await ws.send_json({"type": "enhancement", "url": url})
                 await commands
             finally:
-                await cancel(commands)
-                await cancel(prepare)
+                # A failed command must never orphan an in-flight download.
+                commands.cancel()
+                prepare.cancel()
+                await asyncio.gather(commands, prepare, return_exceptions=True)
         except (ValueError, OSError, TimeoutError, KeyError) as exc:
             if not ws.closed:
                 await ws.send_json(

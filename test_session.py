@@ -178,3 +178,76 @@ def test_cache_evicts_old_files_and_scores(tmp_path):
     assert first.is_file()
     assert not partial.exists()
     assert "bbbbbbbbbbb" not in cache.scores
+
+
+@pytest.mark.kwparametrize(
+    dict(failure="jumped"),
+    dict(failure="stopped advancing"),
+    dict(failure="clock lost"),
+)
+def test_clock_error_preserves_conversion_and_replay(monkeypatch, tmp_path, failure):
+    device = tmp_path / "fake-midi"
+    device.touch()
+    monkeypatch.setattr("piano.piano_device", lambda: device)
+    monkeypatch.setattr("app.media.download", download)
+    part = Part([Strike(0, 60, 72, 2)], bytes([1]) * 500)
+
+    async def check():
+        ready = asyncio.Event()
+        resume = asyncio.Event()
+
+        async def prepare(session, _identifier, _path):
+            session.score.duration = 10
+            session.score.parts[0] = part
+            ready.set()
+            await resume.wait()
+            await session.ws.send_json({"type": "progress", "done": 2, "total": 2})
+
+        async def receive(ws, kind):
+            while True:
+                data = await ws.receive_json()
+                if data["type"] == kind:
+                    return data
+                assert data["type"] in ("meter", "go", "enhancement")
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            server = app.Server(pool, None)
+            server.recordings = app.Recordings(tmp_path / "cache")
+            monkeypatch.setattr(server, "prepare", prepare)
+            async with TestClient(TestServer(app.application(server))) as client:
+                ws = await client.ws_connect(SESSION, headers=HEADERS)
+                await ready.wait()
+                play = {
+                    "type": "play",
+                    "run": 1,
+                    "output": "usb",
+                    "time": 0,
+                    "delay": 0,
+                    "velocity": 1,
+                }
+                if failure == "clock lost":
+                    # While waiting for missing notes there is no MIDI to release.
+                    await ws.send_json(play | {"time": 7})
+                else:
+                    await ws.send_json(play)
+                    assert (await receive(ws, "meter"))["count"] == 1
+                    if failure == "jumped":
+                        await ws.send_json(
+                            {"type": "clock", "run": 1, "time": 3, "velocity": 1}
+                        )
+                error = await receive(ws, "error")
+                assert failure in error["message"]
+                assert error["run"] == 1
+                if failure != "clock lost":
+                    assert device.read_bytes().endswith(b"\x80<\0\xb0{\0")
+                else:
+                    assert not device.read_bytes()
+                resume.set()
+                await receive(ws, "progress")
+                if failure == "stopped advancing":
+                    await asyncio.sleep(1.05)  # Outlive the pending receive timeout.
+                await ws.send_json(play | {"run": 2, "output": "silent"})
+                assert (await receive(ws, "meter"))["run"] == 2
+                await ws.close()
+
+    asyncio.run(asyncio.wait_for(check(), timeout=5))

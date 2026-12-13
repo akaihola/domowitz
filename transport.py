@@ -40,7 +40,8 @@ class Playback:
         self.last_progress = 0.0
 
     def sync(self, position: float, now: float) -> None:
-        if not self.anchor:
+        if not self.anchor or position == self.position:
+            # Unchanged samples belong to the stall watchdog, not the jump check.
             return
         expected = self.position + now - self.anchor
         if not abs(position - expected) < 0.15:

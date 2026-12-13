@@ -344,6 +344,11 @@ function receive(data) {
     case "end":
       pause("End of recording");
       break;
+    case "releaseError":
+      $("release").textContent = data.message;
+      $("release").hidden = false;
+      pause("Check the output before playing again.");
+      break;
     case "error":
       pause(data.message);
       break;
