@@ -277,3 +277,30 @@ def test_clock_error_preserves_conversion_and_replay(
     assert f"fault={reason[failure]}" in caplog.text
     assert "offset=" in caplog.text
     assert "not for logs" not in caplog.text
+
+
+def test_command_failure_cancels_pending_conversion(monkeypatch, tmp_path):
+    async def check():
+        converting = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        async def prepare(_session, _identifier, _path):
+            converting.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            server = app.Server(pool, None)
+            server.recordings = app.Recordings(tmp_path / "cache")
+            monkeypatch.setattr(server, "prepare", prepare)
+            async with TestClient(TestServer(app.application(server))) as client:
+                ws = await client.ws_connect(SESSION, headers=HEADERS)
+                await converting.wait()
+                await ws.send_json({"type": "play", "run": 1, "output": "unknown"})
+                assert (await ws.receive_json())["type"] == "error"
+                assert cancelled.is_set()
+                await ws.close()
+
+    asyncio.run(asyncio.wait_for(check(), timeout=3))

@@ -84,6 +84,13 @@ def main() -> None:
         page.click("#play")
         page.wait_for_function("video.currentTime >= 8 && !video.paused && video.muted")
         assert starts[-1]["time"] == 8
+        page.evaluate('send("clock", {time: video.currentTime + 3})')
+        page.get_by_text("Video jumped.", exact=False).wait_for()
+        assert page.locator("#play").is_enabled()
+        assert page.locator("#output button:disabled").count() == 0
+        assert page.evaluate("video.paused")
+        page.click("#play")
+        page.wait_for_function("!video.paused && video.muted")
         page.click("#stop")
         assert all(message["output"] == "silent" for message in starts)
         # A fresh selection with a stub session cannot dispatch a real T3 job.
