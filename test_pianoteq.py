@@ -164,7 +164,11 @@ def test_retry_disconnected_readiness_probe_but_never_repeat_notes(
     )
     ready = SimpleNamespace(status=200, read=lambda: b'{"result":{"status":"running"}}')
     http = Mock()
-    http.getresponse.side_effect = [RemoteDisconnected(), ready, RemoteDisconnected()]
+    http.getresponse.side_effect = [
+        RemoteDisconnected("closed"),
+        ready,
+        RemoteDisconnected("closed"),
+    ]
     monkeypatch.setattr(pianoteq, "HTTPConnection", Mock(return_value=http))
 
     async def check():
