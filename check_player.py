@@ -31,6 +31,21 @@ def main() -> None:
             "https://www.youtube.com/embed/**",
             lambda route: route.fulfill(content_type="text/html", body="<body></body>"),
         )
+        # Keep the real user's history and bookmarks untouched.
+        entry = {}
+
+        def library(route):
+            if route.request.method == "POST":
+                data = route.request.post_data_json
+                if data["action"] == "visit":
+                    entry.update(data["item"], seen=1, stored=True)
+                elif data["action"] == "forget":
+                    entry.pop("seen", None)
+                elif data["action"] == "bookmark":
+                    entry["saved"] = data["item"]["saved"]
+            route.fulfill(json=[entry] if entry else [])
+
+        page.route("**/library", library)
         page.goto("http://127.0.0.1:18764/")
         page.locator("#results button").first.click()
         page.evaluate(
@@ -264,6 +279,52 @@ def main() -> None:
         page.wait_for_function("localReady && !video.seeking && video.currentTime > .1")
         assert page.evaluate("video.paused")
         assert [c["output"] for c in commands if c["type"] == "play"] == ["usb"]
+        page.evaluate(
+            'receive({type:"progress",done:10,total:20,duration:20,spans:[[0,5],[10,15]]})'
+        )
+        assert page.locator("#converted i").count() == 2
+        assert page.locator("#converted i").last.evaluate("e => e.style.left") == "50%"
+        usb = page.locator(".usb")
+        height = page.locator("#console").evaluate("e => e.offsetHeight")
+        usb.hover()
+        page.locator("#warning").wait_for(state="visible")
+        assert page.locator("#console").evaluate("e => e.offsetHeight") == height
+        page.keyboard.press("Escape")
+        page.locator("#warning").wait_for(state="hidden")
+        page.click("#bookmark")
+        page.wait_for_selector("#bookmark[aria-pressed=true]")
+        page.click("#views [value=history]")
+        page.click(".remove")
+        page.locator(".result").wait_for(state="detached")
+        page.click("#views [value=saved]")
+        page.locator(".result").wait_for()
+        assert "seen" not in entry and entry["saved"]
+        page.click(".remove")
+        page.locator(".result").wait_for(state="detached")
+        assert not entry["saved"]
+        page.set_viewport_size({"width": 1080, "height": 620})
+        page.locator("header").wait_for(state="hidden")
+        page.wait_for_function(
+            "Math.abs(list.getBoundingClientRect().bottom - innerHeight) < 1"
+        )
+        page.route("https://i.ytimg.com/**", lambda route: route.abort())
+        page.route(
+            "**/search?**",
+            lambda route: route.fulfill(
+                json=[
+                    {"id": str(i).zfill(11), "title": f"Recording {i}"}
+                    for i in (
+                        range(16) if "offset=0" in route.request.url else range(15, 19)
+                    )
+                ]
+            ),
+        )
+        page.fill("#query", "sample")
+        page.press("#query", "Enter")
+        page.wait_for_function("list.querySelectorAll('.result').length === 16")
+        page.evaluate("list.scrollTop = list.scrollHeight")
+        page.wait_for_function("list.querySelectorAll('.result').length === 19")
+        assert page.locator("#more").count() == 0
         browser.close()
     print("Preview, silent output, fullscreen, transport and score comparison passed.")
 
