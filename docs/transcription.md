@@ -5,7 +5,7 @@
 Each ten-second window contributes five seconds of attacks, with surrounding audio for context.
 Kong predicts key, onset, release, velocity and the probability that sustain is down.
 The [initial timing trial][trial] found it could keep ahead of playback.
-We measured Kong alone. We have no equivalent local benchmarks for other piano models.
+The [local comparison][comparison] found Kong strongest on attacks and Aria closest on velocity.
 
 ## Why pedal releases can sound muddy
 
@@ -30,9 +30,9 @@ These tests need permission before using the piano or microphone.
 
 ## Alternatives worth comparing
 
-- [Fang and colleagues][fang] estimate continuous pedal depth. Their [code and checkpoint][depth] are the most relevant next comparison.
+- [Fang and colleagues][fang] estimate continuous pedal depth. Their [checkpoint][depth] missed the first Grimaud lift.
   Their inference script takes precomputed features. Room acoustics can bias their results.
-- [Aria-AMT][aria] is another piano transcription model. Compare its note endings on the Grimaud passage.
+- [Aria-AMT][aria] is another piano transcription model. It releases three earlier notes at the first Grimaud lift.
 - [Basic Pitch][basic] is a lightweight general converter. [MT3][mt3] also covers multiple instruments.
   For this player, a replacement must also reproduce dynamics and pedal timing.
 
@@ -61,3 +61,4 @@ Keep Kong for immediate playback. [Score enhancement][enhancement] gives Astra t
 [mt3]: https://github.com/magenta/mt3
 [astra]: https://developers.openai.com/api/docs/models/gpt-6.3-astra
 [enhancement]: ../README.md?f#compare-a-score-guided-version
+[comparison]: comparison.md?f
