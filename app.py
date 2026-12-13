@@ -18,6 +18,7 @@ import media
 import pianoteq
 from archive import Archive
 from enhancement import Enhancement
+from enspire import Enspire
 from piano import ReleaseError
 from recordings import Recordings
 from score import RATE, load_model, transcribe
@@ -41,7 +42,8 @@ async def local_only(request: web.Request, handler):
         raise web.HTTPTemporaryRedirect(ORIGIN + request.path_qs)
     if request.host != f"{HOST}:{PORT}":
         raise web.HTTPForbidden()
-    if request.headers.get("Origin", ORIGIN) != ORIGIN:
+    origin = request.headers.get("Origin")
+    if (origin is not None or request.method == "POST") and origin != ORIGIN:
         raise web.HTTPForbidden()
     if request.headers.get("Sec-Fetch-Site") == "cross-site":
         raise web.HTTPForbidden()
@@ -72,8 +74,15 @@ async def cancel(task: asyncio.Task | None) -> None:
 
 
 class Session:
-    def __init__(self, ws: web.WebSocketResponse, score: Score, identifier: str = "-"):
+    def __init__(
+        self,
+        ws: web.WebSocketResponse,
+        score: Score,
+        identifier: str = "-",
+        enspire: Enspire | None = None,
+    ):
         self.ws = ws
+        self.enspire = enspire or Enspire()
         self.tag = f"session={secrets.token_hex(4)} video={identifier}"
         self.score = score
         self.enhancement: Enhancement | None = None
@@ -139,7 +148,11 @@ class Session:
                         pianoteq.launch()
                     )
                 send = self.instrument.send
-            await player.play(score, notify, send)
+            if player.destination == "usb":
+                with self.enspire.usb_playback(player.delay):
+                    await player.play(score, notify)
+            else:
+                await player.play(score, notify, send)
         except (ValueError, OSError) as exc:
             reason = "stall" if isinstance(exc, VideoStall) else type(exc).__name__
             LOG.warning(
@@ -267,14 +280,13 @@ class Server:
         self.active: web.WebSocketResponse | None = None
         self.files: dict[str, Path] = {}
         self.sizes: dict[str, int] = {}
+        self.enspire = Enspire()
         self.recordings = Recordings()
         self.release_warning: str | None = None
         self.enhancements: dict[str, Enhancement] = {}
 
     async def library(self, request: web.Request):
         if request.method == "POST":
-            if request.headers.get("Origin") != ORIGIN:
-                raise web.HTTPForbidden()
             try:
                 data = await request.json()
                 self.recordings.update(data["item"], data["action"])
@@ -293,8 +305,6 @@ class Server:
         if not job:
             raise web.HTTPNotFound()
         start = request.method == "POST"
-        if start and request.headers.get("Origin") != ORIGIN:
-            raise web.HTTPForbidden()
         return web.json_response(await asyncio.to_thread(job.status, start))
 
     async def video(self, request: web.Request):
@@ -516,7 +526,7 @@ class Server:
         tag = f"video={identifier}"
         try:
             path, score = self.recordings.select(identifier)
-            session = Session(ws, score, identifier)
+            session = Session(ws, score, identifier, self.enspire)
             tag = session.tag
             # A tab can reselect and close before the old run can report a failed release.
             if self.release_warning:
@@ -584,6 +594,8 @@ async def static_file(request):
 def application(server: Server) -> web.Application:
     app = web.Application(middlewares=[local_only])
     app.on_shutdown.append(server.shutdown)
+    app.router.add_get("/piano", server.enspire.settings)
+    app.router.add_post("/piano", server.enspire.settings)
     app.router.add_get("/library", server.library)
     app.router.add_post("/library", server.library)
     app.router.add_get("/search", search)
