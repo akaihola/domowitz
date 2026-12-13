@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Domowitz · Piano player</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/player.js"></script>
+</head>
+<body>
+  <header>
+    <h1><svg viewBox="0 0 42 36" aria-hidden="true"><path fill="currentColor" d="M1 1h40v34H1z"/><path fill="#faf6ee" d="M3 3h4v17h2v13H3zm9 0h3v17h2v13h-6V20h1zm8 0h5v30h-6V20h1zm7 0h3v17h2v13h-5zm8 0h4v30h-5V20h1z"/></svg>Domowitz</h1>
+    <span>Local piano player</span>
+  </header>
+  <main>
+    <aside>
+      <h2>Find a performance</h2>
+      <form id="search">
+        <input id="query" type="search" aria-label="YouTube search or link" placeholder="Search YouTube or paste a link" maxlength="180" required>
+        <button aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg></button>
+      </form>
+      <p class="label" id="resultsLabel" role="status">Suggested recording</p>
+      <div id="results"></div>
+    </aside>
+    <section aria-label="Player" id="stage">
+      <div id="screen">
+        <video id="video" playsinline disablepictureinpicture></video>
+        <div id="cover">
+          <div class="record"></div>
+          <span id="hint">Select a recording to begin</span>
+        </div>
+      </div>
+      <div id="console">
+        <div class="row heading">
+          <h2 id="title">No recording selected</h2>
+          <button id="full" aria-label="Toggle fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+        </div>
+        <div class="row timeline">
+          <time id="position">0:00</time>
+          <input type="range" min="0" max="1" value="0" step="0.05" id="seek" aria-label="Playback position" disabled>
+          <time id="duration">0:00</time>
+        </div>
+        <div class="row actions">
+          <button id="preview" disabled>Preview audio</button>
+          <button id="back" aria-label="Back 10 seconds" disabled>−10 s</button>
+          <button id="play" class="primary" disabled>Play silently</button>
+          <button id="forward" aria-label="Forward 10 seconds" disabled>+10 s</button>
+          <button id="stop" disabled>■ &nbsp;Stop</button>
+        </div>
+        <div class="row info">
+          <span role="status" id="status">Ready</span>
+          <span id="progress"></span>
+        </div>
+        <div class="row settings">
+          <label>Output
+            <select id="output">
+              <option value="silent">Silent test</option>
+              <option value="usb">USB · Bösendorfer</option>
+            </select>
+          </label>
+          <label>Velocity <output id="force" for="velocity">0.60×</output>
+            <input id="velocity" type="range" min="0.1" max="1.5" step="0.05" value="0.6">
+          </label>
+          <label>Piano delay (ms)
+            <input id="delay" type="number" min="0" max="1000" step="1" value="500" required>
+          </label>
+        </div>
+        <p id="warning" hidden>USB playback moves keys and pedals. Check piano mode and volume before playing.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
