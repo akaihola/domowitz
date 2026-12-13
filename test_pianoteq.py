@@ -64,7 +64,7 @@ def test_isolated_settings_keep_audio_but_disable_midi_inputs(tmp_path):
 
 def test_release_failure_closes_local_instrument():
     async def check():
-        socket = AsyncMock()
+        socket = AsyncMock(closed=False)
         session = Session(socket, Score())
         stopped = Mock()
         session.resources.callback(stopped)
@@ -123,7 +123,7 @@ def test_cancel_during_launch_terminates_only_the_child(monkeypatch, tmp_path):
 
 def test_video_stall_releases_but_keeps_local_instrument():
     async def check():
-        socket = AsyncMock()
+        socket = AsyncMock(closed=False)
         session = Session(socket, Score({0: Part([], bytes(100))}, duration=1))
         synth = Mock()
         session.instrument = synth

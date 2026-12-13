@@ -16,7 +16,7 @@ let output = "preview";
 let playing = false;
 let localReady = false;
 let previewTime = 0;
-let previewPaused = false;
+let previewState;
 let previewSecond = -1;
 let socket;
 let run = 0;
@@ -35,7 +35,7 @@ const youtube = "https://www.youtube.com";
 
 function openPreview(item) {
   previewTime = 0;
-  previewPaused = false;
+  previewState = null;
   previewSecond = -1;
   embed = document.createElement("iframe");
   embed.title = item.title;
@@ -75,7 +75,7 @@ window.addEventListener("message", event => {
     closePreview();
     playing = false;
     labels();
-    if (previewPaused || output !== "preview") {
+    if (previewState === 0 || previewState === 2 || output !== "preview") {
       statusLine.textContent = localReady ? "Ready · press Play" : "Preparing local playback…";
       return;
     }
@@ -99,8 +99,8 @@ window.addEventListener("message", event => {
   const state = message.event === "onStateChange" ? info : info?.playerState;
   if ([0, 1, 2].includes(state)) {
     // A remembered MIDI destination must never turn embed autoplay into MIDI.
-    previewPaused = state !== 1;
-    playing = !previewPaused && output === "preview";
+    previewState = state;
+    playing = state === 1 && output === "preview";
     labels();
   }
 });
@@ -494,9 +494,10 @@ for (const button of outputButtons) {
   button.onclick = () => {
     if (output === button.value && !embed) return;
     mediaEvent("switch");
+    const resumePreview = embed && previewState === 1 && button.value === "preview";
     closePreview();
     setOutput(button.value);
-    if (playing) begin();
+    if (playing || resumePreview) begin();
     else pause();
   };
 }

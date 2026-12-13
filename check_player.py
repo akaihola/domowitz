@@ -139,6 +139,8 @@ def main() -> None:
         # Exercise remembered USB only on intercepted sockets, with no server.
         sessions[0].send(json.dumps({"type": "video", "url": recording}))
         page.wait_for_function("!document.querySelector('#play').disabled")
+        page.click('#output button[value="preview"]')
+        page.wait_for_function("!video.paused && !video.muted")
         page.click("#stop")
         page.click('#output button[value="usb"]')
         page.locator("#results button").first.click()

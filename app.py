@@ -64,6 +64,7 @@ class Session:
         self.tag = f"session={secrets.token_hex(4)} video={identifier}"
         self.score = score
         self.enhancement: Enhancement | None = None
+        self.release_warning: str | None = None
         self.player: Playback | None = None
         self.task: asyncio.Task | None = None
         self.resources = AsyncExitStack()
@@ -129,14 +130,23 @@ class Session:
         except (ValueError, OSError) as exc:
             reason = "stall" if isinstance(exc, VideoStall) else type(exc).__name__
             LOG.warning(
-                "%s fault=%s errno=%s", tag, reason, getattr(exc, "errno", None)
+                "%s fault=%s errno=%s detail=%r cause=%r",
+                tag,
+                reason,
+                getattr(exc.__cause__ or exc, "errno", None),
+                str(exc),
+                exc.__cause__,
             )
             if player.destination == "pianoteq" and isinstance(exc, OSError):
                 # If release itself failed, ending the synth silences held notes.
                 self.instrument = None
                 await self.resources.aclose()
             if isinstance(exc, ReleaseError):
-                await self.ws.send_json({"type": "releaseError", "message": str(exc)})
+                self.release_warning = str(exc)
+                if not self.ws.closed:
+                    await self.ws.send_json(
+                        {"type": "releaseError", "message": str(exc)}
+                    )
             else:
                 await notify("error", message=str(exc))
         finally:
@@ -233,6 +243,7 @@ class Server:
         self.active: web.WebSocketResponse | None = None
         self.files: dict[str, Path] = {}
         self.recordings = Recordings()
+        self.release_warning: str | None = None
         self.enhancements: dict[str, Enhancement] = {}
 
     async def enhancement(self, request: web.Request):
@@ -340,6 +351,12 @@ class Server:
             path, score = self.recordings.select(identifier)
             session = Session(ws, score, identifier)
             tag = session.tag
+            # A tab can reselect and close before the old run can report a failed release.
+            if self.release_warning:
+                await ws.send_json(
+                    {"type": "releaseError", "message": self.release_warning}
+                )
+                self.release_warning = None
             commands = asyncio.create_task(session.commands())
             prepare = asyncio.create_task(self.prepare(session, identifier, path))
             try:
@@ -361,6 +378,7 @@ class Server:
                 results = await asyncio.gather(
                     commands, prepare, return_exceptions=True
                 )
+                self.release_warning = session.release_warning
                 for name, result in zip(
                     ("commands", "conversion"), results, strict=True
                 ):

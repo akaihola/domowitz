@@ -304,3 +304,46 @@ def test_command_failure_cancels_pending_conversion(monkeypatch, tmp_path):
                 await ws.close()
 
     asyncio.run(asyncio.wait_for(check(), timeout=3))
+
+
+def test_release_error_survives_reselection(monkeypatch, tmp_path, caplog):
+    device = tmp_path / "fake-midi"
+    device.touch()
+    monkeypatch.setattr("piano.piano_device", lambda: device)
+    monkeypatch.setattr("app.media.download", download)
+    monkeypatch.setattr("app.media.decode", decode)
+    monkeypatch.setattr("app.transcribe", lambda *_args: Part([], bytes(500)))
+
+    def fail(_fd, _data):
+        raise OSError(19, "Device disconnected")
+
+    monkeypatch.setattr("piano.write_message", fail)
+
+    async def check():
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            server = app.Server(pool, None)
+            server.recordings = app.Recordings(tmp_path / "cache")
+            async with TestClient(TestServer(app.application(server))) as client:
+                ws = await client.ws_connect(SESSION, headers=HEADERS)
+                await ws.send_json(
+                    {
+                        "type": "play",
+                        "time": 0,
+                        "output": "usb",
+                        "delay": 0,
+                        "velocity": 1,
+                        "run": 1,
+                    }
+                )
+                while (await ws.receive_json())["type"] != "go":
+                    pass
+                await ws.close()
+                next_ws = await client.ws_connect(SESSION, headers=HEADERS)
+                warning = await next_ws.receive_json()
+                assert warning["type"] == "releaseError"
+                assert "Device disconnected" in warning["message"]
+                await next_ws.close()
+
+    asyncio.run(asyncio.wait_for(check(), timeout=3))
+    assert "fault=ReleaseError errno=19" in caplog.text
+    assert "Device disconnected" in caplog.text
