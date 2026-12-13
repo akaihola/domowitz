@@ -2,7 +2,7 @@
 
 import os
 from bisect import bisect_left
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -90,7 +90,7 @@ class Piano:
 
 
 @contextmanager
-def output(usb: bool, start: float) -> Iterator[Piano]:
+def output(usb: bool, start: float) -> Generator[Piano]:
     fd = os.open(piano_device(), os.O_WRONLY | os.O_NONBLOCK) if usb else None
 
     def send(data: bytes) -> None:

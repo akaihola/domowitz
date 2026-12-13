@@ -1,0 +1,204 @@
+"""Loopback player. One WebSocket owns one selection and its transport."""
+
+import asyncio
+import math
+import secrets
+import signal
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from pathlib import Path
+
+from aiohttp import WSMsgType, web
+
+import media
+from score import PART, RATE, load_model, transcribe
+from transport import Playback, Score
+
+HOST = "127.0.0.1"
+PORT = 18764
+ORIGIN = f"http://{HOST}:{PORT}"
+STATIC = Path(__file__).parent / "static"
+
+
+@web.middleware
+async def local_only(request: web.Request, handler):
+    if request.host != f"{HOST}:{PORT}":
+        raise web.HTTPForbidden()
+    if request.headers.get("Origin", ORIGIN) != ORIGIN:
+        raise web.HTTPForbidden()
+    if request.headers.get("Sec-Fetch-Site") == "cross-site":
+        raise web.HTTPForbidden()
+    response = await handler(request)
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+async def search(request: web.Request):
+    query = request.query.get("q", "").strip()
+    if not 1 <= len(query) <= 180:
+        raise web.HTTPBadRequest()
+    try:
+        return web.json_response(await media.search(query))
+    except (OSError, ValueError, TimeoutError):
+        raise web.HTTPBadGateway() from None
+
+
+async def cancel(task: asyncio.Task | None) -> None:
+    if task:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+class Session:
+    def __init__(self, ws: web.WebSocketResponse):
+        self.ws = ws
+        self.score = Score()
+        self.player: Playback | None = None
+        self.task: asyncio.Task | None = None
+
+    async def perform(self, player: Playback) -> None:
+        async def notify(kind: str, **fields):
+            await self.ws.send_json({"type": kind, "run": player.run, **fields})
+
+        try:
+            await player.play(self.score, notify)
+        except (ValueError, OSError) as exc:
+            await notify("error", message=str(exc))
+        finally:
+            self.player = None
+
+    async def commands(self) -> None:
+        try:
+            while True:
+                msg = await self.ws.receive(timeout=1 if self.player else None)
+                if msg.type != WSMsgType.TEXT:
+                    return
+                command = msg.json()
+                action = command["type"]
+                if action in ("play", "stop"):
+                    await cancel(self.task)
+                    self.task = None
+                    self.player = None
+                    if action == "play":
+                        self.player = Playback(command)
+                        self.task = asyncio.create_task(self.perform(self.player))
+                elif self.player and self.player.run == command["run"]:
+                    self.player.velocity = float(command["velocity"])
+                    if action == "clock":
+                        self.player.sync(
+                            float(command["time"]), asyncio.get_running_loop().time()
+                        )
+        finally:
+            await cancel(self.task)
+
+
+class Server:
+    def __init__(self, worker: ThreadPoolExecutor, model):
+        self.worker = worker
+        self.model = model
+        self.active: web.WebSocketResponse | None = None
+        self.files: dict[str, Path] = {}
+
+    async def video(self, request: web.Request):
+        path = self.files.get(request.path)
+        if path is None:
+            raise web.HTTPNotFound()
+        return web.FileResponse(path)
+
+    async def prepare(self, session: Session, identifier: str, path: Path) -> None:
+        await media.download(identifier, path)
+        url = "/media/" + secrets.token_hex(16)
+        self.files[url] = path
+        await session.ws.send_json({"type": "video", "url": url})
+        audio = await media.decode(path)
+        score = session.score
+        score.duration = len(audio) / RATE
+        total = math.ceil(score.duration / PART)
+        loop = asyncio.get_running_loop()
+        while len(score.parts) < total:
+            # After a skip, finish the current window and jump to the new playhead.
+            index = score.priority % total
+            while index in score.parts:
+                index = (index + 1) % total
+            part = await loop.run_in_executor(
+                self.worker, transcribe, self.model, audio, index
+            )
+            score.parts[index] = part
+            await session.ws.send_json(
+                {
+                    "type": "progress",
+                    "done": len(score.parts),
+                    "total": total,
+                }
+            )
+
+    async def connect(self, request: web.Request):
+        identifier = request.match_info["identifier"]
+        if request.headers.get("Origin") != ORIGIN or not media.ID.fullmatch(
+            identifier
+        ):
+            raise web.HTTPForbidden()
+        ws = web.WebSocketResponse(max_msg_size=1024, heartbeat=10)
+        await ws.prepare(request)
+        if self.active is not None:
+            await ws.send_json(
+                {"type": "error", "message": "Close the other player tab first."}
+            )
+            await ws.close()
+            return ws
+        self.active = ws
+        session = Session(ws)
+        try:
+            with tempfile.TemporaryDirectory(prefix="domowitz-") as directory:
+                path = Path(directory) / "performance.mp4"
+                commands = asyncio.create_task(session.commands())
+                prepare = asyncio.create_task(self.prepare(session, identifier, path))
+                try:
+                    done, _ = await asyncio.wait(
+                        [commands, prepare], return_when=asyncio.FIRST_COMPLETED
+                    )
+                    if prepare in done:
+                        await prepare
+                    await commands
+                finally:
+                    await cancel(commands)
+                    await cancel(prepare)
+        except (ValueError, OSError, TimeoutError, KeyError) as exc:
+            if not ws.closed:
+                await ws.send_json(
+                    {"type": "error", "message": str(exc) or "Connection timed out."}
+                )
+        finally:
+            self.files.clear()
+            self.active = None
+            await ws.close()
+        return ws
+
+    async def shutdown(self, _app):
+        if self.active is not None:
+            await self.active.close()
+
+
+async def static_file(request):
+    return web.FileResponse(STATIC / (request.path[1:] or "index.html"))
+
+
+def application(server: Server) -> web.Application:
+    app = web.Application(middlewares=[local_only])
+    app.on_shutdown.append(server.shutdown)
+    app.router.add_get("/search", search)
+    app.router.add_get("/media/{token}", server.video)
+    app.router.add_get("/session/{identifier}", server.connect)
+    for path in ("/", "/player.js", "/style.css"):
+        app.router.add_get(path, static_file)
+    return app
+
+
+if __name__ == "__main__":
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        server = Server(worker, load_model())
+        signal.signal(signal.SIGTSTP, signal.default_int_handler)
+        web.run_app(application(server), host=HOST, port=PORT)

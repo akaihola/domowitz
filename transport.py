@@ -1,0 +1,88 @@
+"""Keep one run aligned to the browser, including the piano's input delay."""
+
+import asyncio
+import time
+from dataclasses import dataclass, field
+
+from piano import output
+from score import PART, Part
+
+
+@dataclass
+class Score:
+    parts: dict[int, Part] = field(default_factory=dict)
+    duration: float = 0
+    priority: int = 0
+
+    def ready(self, start: float, end: float) -> bool:
+        self.priority = int(start // PART)
+        if not self.duration:
+            return False
+        return all(
+            i in self.parts
+            for i in range(self.priority, int(end // PART) + 1)
+            if i * PART < self.duration
+        )
+
+
+class Playback:
+    def __init__(self, command: dict):
+        self.run = command["run"]
+        self.usb = command["usb"] is True
+        self.start = float(command["time"])
+        self.delay = float(command["delay"])
+        self.velocity = float(command["velocity"])
+        if not (0 <= self.start < 1800 and 0 <= self.delay <= 1):
+            message = "Invalid position or delay"
+            raise ValueError(message)
+        self.position = self.start
+        self.anchor = 0.0
+        self.last_progress = 0.0
+
+    def sync(self, position: float, now: float) -> None:
+        if not self.anchor:
+            return
+        expected = self.position + now - self.anchor
+        if not abs(position - expected) < 0.15:
+            message = "Video jumped. Press Play to resynchronize."
+            raise ValueError(message)
+        if position > self.position:
+            self.position = position
+            self.anchor = now
+            self.last_progress = now
+
+    def due(self, now: float) -> float:
+        if now - self.last_progress > 0.25:
+            message = "Video stopped advancing. Press Play to resynchronize."
+            raise ValueError(message)
+        return self.position + now - self.anchor + self.delay
+
+    async def play(self, score: Score, notify) -> None:
+        while not score.ready(self.start, self.start + self.delay + 0.5):
+            await asyncio.sleep(0.03)
+        if self.start >= score.duration:
+            await notify("end")
+            return
+        with output(self.usb, self.start) as piano:
+            self.anchor = time.monotonic() + self.delay
+            self.last_progress = self.anchor
+            started = False
+            last_update = 0
+            while True:
+                now = time.monotonic()
+                until = self.due(now)
+                if not started and now >= self.anchor:
+                    await notify("go")
+                    started = True
+                if not score.ready(until, until + 0.08):
+                    break
+                if not 0.1 <= self.velocity <= 1.5:
+                    message = "Invalid velocity"
+                    raise ValueError(message)
+                target = min(until, score.duration - 0.0001)
+                piano.advance(score.parts, target, self.velocity)
+                if now - last_update > 0.2:
+                    await notify("meter", count=piano.strikes)
+                    last_update = now
+                await asyncio.sleep(0.004)
+        await notify("buffer")
