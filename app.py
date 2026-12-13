@@ -12,6 +12,7 @@ from aiohttp import WSMsgType, web
 
 import media
 import pianoteq
+from enhancement import Enhancement
 from recordings import Recordings
 from score import PART, RATE, load_model, transcribe
 from transport import Playback, Score
@@ -57,16 +58,23 @@ class Session:
     def __init__(self, ws: web.WebSocketResponse, score: Score):
         self.ws = ws
         self.score = score
+        self.enhancement: Enhancement | None = None
         self.player: Playback | None = None
         self.task: asyncio.Task | None = None
         self.resources = AsyncExitStack()
         self.instrument: pianoteq.Pianoteq | None = None
 
-    async def perform(self, player: Playback) -> None:
+    async def perform(self, player: Playback, enhanced: bool = False) -> None:
         async def notify(kind: str, **fields):
             await self.ws.send_json({"type": kind, "run": player.run, **fields})
 
         try:
+            score = self.score
+            if enhanced:
+                if not self.enhancement or not self.enhancement.enhanced:
+                    message = "Enhanced notes are unavailable."
+                    raise ValueError(message)
+                score = self.enhancement.enhanced
             send = None
             if player.destination == "pianoteq":
                 if self.instrument is None:
@@ -75,7 +83,7 @@ class Session:
                         pianoteq.launch()
                     )
                 send = self.instrument.send
-            await player.play(self.score, notify, send)
+            await player.play(score, notify, send)
         except (ValueError, OSError) as exc:
             if player.destination == "pianoteq":
                 # If release itself failed, ending the synth silences held notes.
@@ -99,7 +107,9 @@ class Session:
                     self.player = None
                     if action == "play":
                         self.player = Playback(command)
-                        self.task = asyncio.create_task(self.perform(self.player))
+                        self.task = asyncio.create_task(
+                            self.perform(self.player, command.get("enhanced") is True)
+                        )
                 elif action == "seek":
                     self.score.priority = int(float(command["time"]) // PART)
                 elif self.player and self.player.run == command["run"]:
@@ -122,6 +132,16 @@ class Server:
         self.active: web.WebSocketResponse | None = None
         self.files: dict[str, Path] = {}
         self.recordings = Recordings()
+        self.enhancements: dict[str, Enhancement] = {}
+
+    async def enhancement(self, request: web.Request):
+        job = self.enhancements.get(request.path)
+        if not job:
+            raise web.HTTPNotFound()
+        start = request.method == "POST"
+        if start and request.headers.get("Origin") != ORIGIN:
+            raise web.HTTPForbidden()
+        return web.json_response(await asyncio.to_thread(job.status, start))
 
     async def video(self, request: web.Request):
         path = self.files.get(request.path)
@@ -195,6 +215,11 @@ class Server:
                 )
                 if prepare in done:
                     await prepare
+                    if not commands.done():
+                        url = "/enhance/" + secrets.token_hex(16)
+                        session.enhancement = Enhancement(path, score)
+                        self.enhancements[url] = session.enhancement
+                        await ws.send_json({"type": "enhancement", "url": url})
                 await commands
             finally:
                 await cancel(commands)
@@ -205,6 +230,7 @@ class Server:
                     {"type": "error", "message": str(exc) or "Connection timed out."}
                 )
         finally:
+            self.enhancements.clear()
             self.files.clear()
             self.active = None
             await ws.close()
@@ -224,6 +250,8 @@ def application(server: Server) -> web.Application:
     app.on_shutdown.append(server.shutdown)
     app.router.add_get("/search", search)
     app.router.add_get("/media/{token}", server.video)
+    app.router.add_get("/enhance/{token}", server.enhancement, allow_head=False)
+    app.router.add_post("/enhance/{token}", server.enhancement)
     app.router.add_get("/session/{identifier}", server.connect)
     for path in ("/", "/player.js", "/style.css"):
         app.router.add_get(path, static_file)

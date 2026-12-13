@@ -45,6 +45,12 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, stop):
         assert response.status == 206
         assert await response.read() == b"amp"
         assert (await ws.receive_json())["type"] == "progress"
+        url = (await ws.receive_json())["url"]
+        assert (await client.post(url, headers=foreign)).status == 403
+        assert (await client.post(url, headers={"Host": HEADERS["Host"]})).status == 403
+        assert await (await client.get(url, headers=HEADERS)).json() == {
+            "canStart": True
+        }
         other = await client.ws_connect(SESSION, headers=HEADERS)
         assert (await other.receive_json())["type"] == "error"
         await other.close()
@@ -64,6 +70,7 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, stop):
             while not device.read_bytes().endswith(b"\xb0{\0"):
                 await asyncio.sleep(0.005)
         await ws.close()
+        assert (await client.post(url, headers=HEADERS)).status == 404
         next_ws = await client.ws_connect(SESSION, headers=HEADERS)
         assert (await next_ws.receive_json())["type"] == "video"
         await next_ws.close()
