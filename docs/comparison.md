@@ -2,13 +2,13 @@
 
 Keep [Kong][kong] for immediate playback. It found the most recorded attacks.
 [Aria-AMT][aria] came closer on strike velocity. Its endings also suggest a fix for Grimaud.
-[Fang][fang] estimated intermediate pedal positions but missed many lifts.
+[Fang][fang] estimated intermediate pedal positions but matched fewer lifts.
 The player still sends binary sustain.
 
 ## The Grimaud chord change
 
 In [Beethoven Op. 110][grimaud], Kong lifts sustain from 13.14 to 13.32 seconds.
-Aria lifts from 13.15 to 13.36. Fang stays at 110–118 out of 127 during Kong’s lift.
+Aria lifts from 13.15 to 13.36. Fang stays at 110–117 out of 127 during Kong’s lift.
 The 150 ms minimum lift leaves this 180 ms gap alone.
 
 Kong keeps A♭4, E♭4 and C3 down until 14.61, 14.93 and 16.68 seconds respectively.
@@ -30,7 +30,8 @@ They contain 457 attacks and 28 pedal lifts. Each model received 30 seconds of m
 - Row 1217 is Rachmaninoff’s Prelude Op. 32 No. 8.
 
 This small sample comes from a dataset used to train Kong. Other training overlap is possible.
-I saved the predictions and their hashes before scoring. The public pieces and labels could appear in training data.
+I saved the estimates, editing choices and prediction hashes before scoring. The hashes cannot prove that order.
+I chose the 80 ms editing rule after inspecting Grimaud. The later timing checks used the same saved predictions.
 
 ### Notes and combinations
 
@@ -43,11 +44,14 @@ Velocity error is the mean absolute difference on matched attacks, in MIDI units
 | Kong | Kong | 98.15% | 91.86% | 3.74 |
 | Kong | Kong, 150 ms lift | 98.15% | 91.86% | 3.74 |
 | Aria | Aria | 97.27% | 92.24% | 2.50 |
-| Kong | Fang | 98.15% | 87.51% | 3.74 |
-| Aria | Fang | 97.27% | 86.78% | 2.50 |
+| Kong | Fang | 98.15% | 90.99% | 3.74 |
+| Aria | Fang | 97.27% | 91.58% | 2.50 |
 | Astra edit | Kong | 97.93% | 92.27% | 3.75 |
-| Astra edit | Fang | 97.93% | 88.57% | 3.75 |
-| Astra edit | Fang, enforcing agreed lifts | 97.93% | 92.06% | 3.75 |
+| Astra edit | Fang | 97.93% | 91.84% | 3.75 |
+| Astra edit | Fang, enforcing agreed lifts | 97.93% | 91.84% | 3.75 |
+
+Both models matched 444 of the same attacks. Aria’s absolute velocity error there was 2.48, against Kong’s 3.66.
+Both averaged slightly above the recorded velocity. The instrument’s perceived softness needs a separate acoustic test.
 
 **Direct Astra.** I transcribed Chopin from 6 to 12 seconds by ear using GPT-6.3 Astra.
 I matched 2 of 18 attacks in 15 guesses. Kong and Aria each matched all 18.
@@ -69,8 +73,18 @@ The last column counts lifts within 50 ms of a recorded lift, matched once each.
 | Kong | 10.63 | 50.97 | 27 / 30 |
 | Kong, 150 ms lift | 11.46 | 51.76 | 27 / 30 |
 | Aria | 10.81 | 51.47 | 27 / 29 |
-| Fang | 15.10 | 29.10 | 8 / 34 |
-| Fang, enforcing agreed lifts | 14.60 | 36.16 | 15 / 42 |
+| Fang | 13.03 | 22.97 | 22 / 34 |
+| Fang, enforcing agreed lifts | 13.22 | 32.42 | 23 / 35 |
+
+I counted downward crossings of 64. Changing this threshold affects Fang’s lift count.
+The tables and MIDI use the center of [Fang’s 128 ms audio window][feature], rounded to the nearest 10 ms.
+My first calculation stamped each prediction at the window start. That gave only 8 matches and 15.10 overall error.
+Review exposed this timing sensitivity. Centering moves predictions 60 ms later on our grid.
+
+Fang’s [training labels][labels] use a slightly different timeline.
+The code spreads the labels across the clip and takes the middle sample of each group.
+Repeating that mapping for our 30-second inputs gave 20 matches and 12.95 overall error.
+Neither timing produces a lift at Grimaud’s chord change.
 
 Just 821 of 6,000 frames had recorded CC64 between 11 and 94. Schubert supplied 681.
 A constant 64 scored 13.20 on that subset. This check uses the known partial frames.
@@ -84,7 +98,7 @@ These figures do not establish how the Bösendorfer responds to intermediate val
 For sound ends, sustain at CC64 ≥ 64 extends each note until a lift or repeated pitch.
 All ends stop at 25 seconds. Tolerance is 50 ms or 20% of reference duration, whichever is larger.
 [Aria’s tokenizer][tokenizer] already extends training notes under sustain. A second pedal track risks extending them twice.
-Physical damping and reverberation can differ from this proxy. I sampled CC64 every 10 ms without shifting predictions.
+Physical damping and reverberation can differ from this proxy. I sampled CC64 every 10 ms.
 
 On the test CPU, [Domowitz’s Kong windows][windows] took 20.1–20.6 seconds per 30 seconds of reference audio.
 Fang took 1.0–1.2 seconds including feature extraction, with normalization across the full clip.
@@ -112,3 +126,5 @@ The player and its dependency lock remain independent of these experiments.
 [original]: ../.library/comparison-2026-12-13/grimaud-samples/kong.mid?f
 [edit]: ../.library/comparison-2026-12-13/grimaud-samples/three_releases.mid?f
 [samples]: ../.library/comparison-2026-12-13/grimaud-midi.zip?f
+[feature]: https://github.com/kunfang98927/PedalDetection/blob/daf49f3b7a3aacd62a57ed6710542c5b017b2495/src/audio2feat.py#L90
+[labels]: https://github.com/kunfang98927/PedalDetection/blob/daf49f3b7a3aacd62a57ed6710542c5b017b2495/src/audio2feat.py#L134

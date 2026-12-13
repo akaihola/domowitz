@@ -30,7 +30,7 @@ These tests need permission before using the piano or microphone.
 
 ## Alternatives worth comparing
 
-- [Fang and colleagues][fang] estimate continuous pedal depth. Their [checkpoint][depth] missed the first Grimaud lift.
+- [Fang and colleagues][fang] estimate continuous pedal depth. Their [checkpoint][depth] shows no lift where Kong and Aria agree in Grimaud.
   Their inference script takes precomputed features. Room acoustics can bias their results.
 - [Aria-AMT][aria] is another piano transcription model. It releases three earlier notes at the first Grimaud lift.
 - [Basic Pitch][basic] is a lightweight general converter. [MT3][mt3] also covers multiple instruments.

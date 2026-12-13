@@ -98,7 +98,7 @@ If the piano is unreachable, MIDI playback still works over USB.
 With USB selected, **Min. lift (ms)** delays pressing sustain again after short lifts. Pause to adjust it.
 Zero preserves the transcription. Compare 150 ms for passages where harmonies blur.
 See [pedal timing and transcription alternatives][transcription] for limitations.
-If soft notes disappear, see [calibrating dynamics][velocity] before increasing the multiplier further.
+If soft notes disappear, see [calibrating dynamics][velocity] before increasing the multiplier.
 
 Pause to adjust piano delay. Use 500 ms with MIDI IN Delay enabled, or start at zero with it disabled.
 Increase the delay if the piano sounds late. Decrease it if the piano sounds early.
