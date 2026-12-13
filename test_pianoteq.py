@@ -119,3 +119,22 @@ def test_cancel_during_launch_terminates_only_the_child(monkeypatch, tmp_path):
         child.wait.assert_awaited_once()
 
     asyncio.run(check())
+
+
+def test_video_stall_releases_but_keeps_local_instrument():
+    async def check():
+        socket = AsyncMock()
+        session = Session(socket, Score({0: Part([], bytes(100))}, duration=1))
+        synth = Mock()
+        session.instrument = synth
+        player = Playback(
+            {"output": "pianoteq", "run": 1, "time": 0, "delay": 0, "velocity": 1}
+        )
+        await session.perform(player)
+        assert session.instrument is synth
+        assert synth.send.call_args.args == (b"\xb0{\0",)
+        error = socket.send_json.call_args.args[0]
+        assert error["run"] == 1
+        assert "stopped advancing" in error["message"]
+
+    asyncio.run(asyncio.wait_for(check(), timeout=2))

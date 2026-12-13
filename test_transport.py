@@ -77,3 +77,14 @@ def test_one_window_covers_handoff_and_keeps_first_result_on_overlap():
     score.add_window(12, Part([], bytes(500)))
     assert score.parts[15].notes == [strike]
     assert set(score.parts) == set(range(12, 19))
+
+
+def test_frozen_clock_uses_stall_watchdog_without_resetting_it():
+    run = player()
+    run.anchor = run.go_at = run.last_progress = 11
+    run.sync(0, 11.19)
+    run.sync(0, 11.24)
+    assert run.offset == pytest.approx(-0.24)
+    assert run.first_advance is None
+    with pytest.raises(ValueError, match="stopped advancing"):
+        run.due(11.26)
