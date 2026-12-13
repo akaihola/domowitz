@@ -1,0 +1,27 @@
+# First local player
+
+Label: wayfinder:map
+
+## Destination
+
+Search and preview YouTube piano performances.
+Start the Bösendorfer quickly and keep fullscreen video synchronized through pauses, stops and skips in either direction.
+
+## Notes
+
+Antti asked to build the player in this session after mapping the decisions.
+Use one fast transcription path. Preview with sound. Mute the video during piano playback.
+Support silent tests without USB, adjustable delay and a velocity multiplier.
+A velocity multiplier scales each new strike. Piano delay means time from MIDI delivery to sound.
+Release held notes and pedals whenever playback breaks.
+
+## Decisions so far
+
+## Not yet specified
+
+What refinements will the first timing and listening tests suggest?
+
+## Out of scope
+
+Score guidance, switching models and backfilling can wait until we hear the first pass.
+Live calibration needs the connected piano and Antti’s consent.
