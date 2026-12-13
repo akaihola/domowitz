@@ -32,6 +32,13 @@ def main() -> None:
         )
         page.goto("http://127.0.0.1:18764/")
         page.locator("#results button").first.click()
+        page.evaluate(
+            "navigator.clipboard.writeText = async url => { window.copied = url; }"
+        )
+        page.click("#copy")
+        assert page.evaluate("window.copied") == (
+            "https://www.youtube.com/watch?v=bVBvn7Ql9NY"
+        )
         assert "autoplay=1" in (
             page.locator("#screen iframe").get_attribute("src") or ""
         )
@@ -92,6 +99,15 @@ def main() -> None:
         page.click("#play")
         page.wait_for_function("!video.paused && video.muted")
         page.click("#stop")
+        page.click("#forward")
+        page.wait_for_function("video.currentTime >= 10 && !video.seeking")
+        page.evaluate("socket.close()")
+        page.click("#retry")
+        page.wait_for_function(
+            "video.currentTime >= 10 && !video.seeking && video.paused"
+        )
+        assert page.locator("#play").is_enabled()
+        assert page.locator("#screen iframe").count() == 0
         assert all(message["output"] == "silent" for message in starts)
         # A fresh selection with a stub session cannot dispatch a real T3 job.
         calls = []
@@ -103,7 +119,16 @@ def main() -> None:
 
         def mock_session(ws):
             sessions.append(ws)
-            ws.on_message(lambda data: commands.append(json.loads(data)))
+
+            def capture(data):
+                command = json.loads(data)
+                commands.append(command)
+                if command["type"] == "play":
+                    ws.send(
+                        json.dumps({"type": "meter", "run": command["run"], "count": 7})
+                    )
+
+            ws.on_message(capture)
             ws.send(json.dumps({"type": "enhancement", "url": "/fake-job"}))
 
         def job(route):
@@ -125,7 +150,18 @@ def main() -> None:
         page.wait_for_function("!document.querySelector('#enhance').disabled")
         assert len(sessions) == 1
         assert page.locator("#play").is_disabled()
-        assert page.locator("#output button:disabled").count() == 4
+        assert page.locator("#output button:disabled").count() == 3
+        youtube.locator("body").evaluate(
+            "() => { window.received = []; window.onmessage = event => "
+            "received.push(JSON.parse(event.data).func); }"
+        )
+        page.click('#output button[value="preview"]')
+        page.click("#play")
+        page.click("#forward")
+        assert youtube.locator("body").evaluate("window.received") == [
+            "pauseVideo",
+            "seekTo",
+        ]
         page.click("#enhance")
         page.get_by_text("Awaiting settlement").wait_for()
         assert page.locator("#version").is_hidden()
@@ -138,7 +174,9 @@ def main() -> None:
         )
         # Exercise remembered USB only on intercepted sockets, with no server.
         sessions[0].send(json.dumps({"type": "video", "url": recording}))
-        page.wait_for_function("!document.querySelector('#play').disabled")
+        page.wait_for_function(
+            "!document.querySelector('#output button[value=usb]').disabled"
+        )
         page.click('#output button[value="preview"]')
         page.wait_for_function("!video.paused && !video.muted")
         page.click("#stop")
@@ -166,7 +204,7 @@ def main() -> None:
         assert page.evaluate("video.paused")
         assert not any(c["type"] == "play" for c in commands)
         page.click("#play")
-        page.wait_for_function("document.querySelector('#play').innerText === 'Pause'")
+        page.get_by_text("USB · 7 notes").wait_for()
         assert [c["output"] for c in commands if c["type"] == "play"] == ["usb"]
         browser.close()
     print("Preview, silent output, fullscreen, transport and score comparison passed.")

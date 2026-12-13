@@ -56,6 +56,8 @@ video { position: absolute; width: 100%; height: 100%; display: block }
 }
 .row { justify-content: space-between }
 .heading { margin: 15px 0 5px }
+#copy { white-space: nowrap; margin-left: auto; font-size: .8rem; padding: 5px 8px }
+#url { width: 100% }
 .heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.45rem }
 #full { padding: 8px; background: transparent; border: 0 }
 .timeline, .info, .settings { font-size: .84rem; color: var(--muted); font-variant-numeric: tabular-nums }

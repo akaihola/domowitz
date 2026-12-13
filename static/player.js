@@ -28,10 +28,37 @@ let idleTimer;
 let embed;
 let fallback = false;
 let selection = 0;
+let selected;
+let retryAt = 0;
+let copyTimer;
+
+$("copy").onclick = async () => {
+  const url = $("url").value;
+  try {
+    await navigator.clipboard.writeText(url);
+    if ($("url").value !== url) return;
+    $("copy").textContent = "Copied";
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { $("copy").textContent = "Copy YouTube URL"; }, 1600);
+  } catch {
+    $("url").hidden = false;
+    $("url").select();
+  }
+};
+
+$("retry").onclick = () => select(selected, retryAt);
 let jobURL;
 let jobTimer;
 let enhanced = false;
 const youtube = "https://www.youtube.com";
+
+function youtubeCommand(func, args = []) {
+  embed?.contentWindow?.postMessage(JSON.stringify({event: "command", func, args}), youtube);
+}
+
+function previewControls() {
+  return embed && output === "preview" && previewState !== null;
+}
 
 function openPreview(item) {
   previewTime = 0;
@@ -85,12 +112,14 @@ window.addEventListener("message", event => {
     return;
   }
   if (message.event === "onReady") {
-    embed.contentWindow.postMessage(JSON.stringify({
-      event: "command", func: "addEventListener", args: ["onStateChange"]
-    }), youtube);
+    youtubeCommand("addEventListener", ["onStateChange"]);
   }
   const info = message.info;
   if (info?.videoData?.video_id && info.videoData.video_id !== embed.dataset.video) return;
+  if (Number.isFinite(info?.duration) && info.duration > 0) {
+    $("duration").textContent = clock(info.duration);
+    $("seek").max = info.duration;
+  }
   if (Number.isFinite(info?.currentTime) && info.currentTime >= 0) {
     previewTime = info.currentTime;
     prioritizePreview();
@@ -101,6 +130,7 @@ window.addEventListener("message", event => {
     // A remembered MIDI destination must never turn embed autoplay into MIDI.
     previewState = state;
     playing = state === 1 && output === "preview";
+    if (output === "preview") statusLine.textContent = playing ? "YouTube preview" : "YouTube paused";
     labels();
   }
 });
@@ -189,11 +219,14 @@ function showControls() {
 
 function labels() {
   $("play").textContent = playing ? "Pause" : "Play";
-  $("play").disabled = !localReady;
+  const preview = previewControls();
+  $("play").disabled = !localReady && !preview;
+  for (const id of ["back", "forward", "seek"]) $(id).disabled = !localReady && !preview;
+  $("stop").disabled = !localReady && !embed;
   $("delay").disabled = playing || output === "preview";
   for (const button of outputButtons) {
     button.setAttribute("aria-pressed", String(button.value === output));
-    button.disabled = !localReady;
+    button.disabled = !localReady && !(embed && button.value === "preview");
   }
   showControls();
 }
@@ -237,7 +270,11 @@ function begin(bufferAt = null) {
   rebuffer = bufferAt !== null;
   video.muted = output !== "preview";
   labels();
+  // Re-seek paused video to flush decoded frames before setting the MIDI anchor.
   if (video.ended) video.currentTime = 0;
+  else if (output !== "preview" && !video.seeking && video.currentTime > 0) {
+    video.currentTime = video.currentTime;
+  }
   awaitingMedia = true;
   whenReady();
 }
@@ -265,6 +302,13 @@ function position() {
 }
 
 function seekTo(target, resume = playing) {
+  if (previewControls()) {
+    scrubbing = null;
+    previewTime = Math.max(0, target);
+    youtubeCommand("seekTo", [previewTime, true]);
+    showTime();
+    return;
+  }
   closePreview();
   pause();
   video.currentTime = Math.max(0, Math.min(target, video.duration));
@@ -384,9 +428,15 @@ function receive(data) {
   }
 }
 
-async function select(item) {
+async function select(item, resumeAt = null) {
+  selected = item;
+  $("copy").disabled = false;
+  $("copy").textContent = "Copy YouTube URL";
+  $("url").hidden = true;
+  $("url").value = "https://www.youtube.com/watch?v=" + item.id;
+  $("retry").hidden = true;
   closePreview();
-  pause("Preparing local playback…");
+  pause(resumeAt === null ? "Opening YouTube…" : "Reconnecting…");
   const token = ++selection;
   for (const id of controls) $(id).disabled = true;
   localReady = false;
@@ -394,11 +444,17 @@ async function select(item) {
   resetJob("Available after conversion");
   $("title").textContent = item.title;
   $("cover").hidden = false;
-  $("hint").textContent = "Preparing local playback…";
-  openPreview(item);
+  $("hint").textContent = statusLine.textContent;
+  if (resumeAt === null) openPreview(item);
+  else previewTime = resumeAt;
   $("duration").textContent = $("position").textContent = "0:00";
-  $("progress").textContent = "";
+  $("progress").textContent = "Loading for MIDI…";
   $("seek").value = 0;
+  if (item.seconds) {
+    $("duration").textContent = clock(item.seconds);
+    $("seek").max = item.seconds;
+  }
+  labels();
   video.removeAttribute("src");
   video.load();
   if (socket && socket.readyState !== WebSocket.CLOSED) {
@@ -414,7 +470,11 @@ async function select(item) {
   const ws = new WebSocket("ws://" + location.host + "/session/" + item.id);
   socket = ws;
   let error;
-  ws.onopen = () => { if (ws === socket) prioritizePreview(); };
+  ws.onopen = () => {
+    if (ws !== socket) return;
+    if (resumeAt !== null) send("seek", {time: resumeAt});
+    else prioritizePreview();
+  };
   ws.onmessage = event => {
     const data = JSON.parse(event.data);
     if (data.type === "error" && data.run === undefined) error = data.message;
@@ -422,13 +482,17 @@ async function select(item) {
   };
   ws.onclose = () => {
     if (ws !== socket) return;
+    retryAt = localReady || embed ? position() : resumeAt || 0;
     localReady = false;
+    $("retry").hidden = false;
+    $("progress").textContent = "";
     resetJob("Reconnect to check score guidance");
     fallback = false;
-    pause(error || "Disconnected. Select the recording again.");
+    pause(error?.includes("Press Play") ? "Playback interrupted. Reconnect to resume." :
+      error || "Disconnected at " + clock(retryAt));
     $("hint").textContent = "Recording unavailable";
-    for (const id of controls) $(id).disabled = true;
-    if (embed) $("stop").disabled = false;
+    if (embed && output === "preview") playing = previewState === 1;
+    labels();
   };
 }
 
@@ -444,7 +508,7 @@ video.oncanplay = () => {
     labels();
     statusLine.textContent = output !== "preview" ? "Press Play for " + outputs[output].label :
       embed ? "YouTube preview · local playback ready" : "Ready";
-    $("progress").textContent ||= "Transcribing…";
+    if ($("progress").textContent === "Loading for MIDI…") $("progress").textContent = "Transcribing…";
   }
   if (fallback && output === "preview") begin();
   whenReady();
@@ -467,12 +531,19 @@ video.onwaiting = () => {
 };
 video.onerror = () => pause("Video failed to load. Select another performance.");
 $("play").onclick = () => {
-  if (playing) {
+  if (previewControls()) {
+    youtubeCommand(playing ? "pauseVideo" : "playVideo");
+  } else if (playing) {
     closePreview();
     pause();
   } else begin();
 };
 $("stop").onclick = () => {
+  if (previewControls() && !localReady) {
+    youtubeCommand("pauseVideo");
+    youtubeCommand("seekTo", [0, true]);
+    return;
+  }
   closePreview();
   previewTime = 0;
   pause("Stopped");
@@ -483,8 +554,10 @@ $("forward").onclick = () => seekTo(position() + 10);
 $("seek").oninput = event => {
   if (scrubbing === null) {
     const previous = playing;
-    closePreview();
-    pause();
+    if (!previewControls()) {
+      closePreview();
+      pause();
+    }
     scrubbing = previous;
   }
   $("position").textContent = clock(+event.target.value);
@@ -492,7 +565,13 @@ $("seek").oninput = event => {
 $("seek").onchange = event => seekTo(+event.target.value, scrubbing ?? playing);
 for (const button of outputButtons) {
   button.onclick = () => {
-    if (output === button.value && !embed) return;
+    if (output === button.value && (!embed || !localReady)) return;
+    if (!localReady && embed && button.value === "preview") {
+      playing = previewState === 1;
+      setOutput("preview");
+      statusLine.textContent = "YouTube preview";
+      return;
+    }
     mediaEvent("switch");
     const resumePreview = embed && previewState === 1 && button.value === "preview";
     closePreview();
