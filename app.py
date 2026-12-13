@@ -85,6 +85,8 @@ class Session:
                     if action == "play":
                         self.player = Playback(command)
                         self.task = asyncio.create_task(self.perform(self.player))
+                elif action == "seek":
+                    self.score.priority = int(float(command["time"]) // PART)
                 elif self.player and self.player.run == command["run"]:
                     self.player.velocity = float(command["velocity"])
                     if action == "clock":
@@ -141,7 +143,8 @@ class Server:
             identifier
         ):
             raise web.HTTPForbidden()
-        ws = web.WebSocketResponse(max_msg_size=1024, heartbeat=10)
+        # Acknowledge browser close only after releasing the session below.
+        ws = web.WebSocketResponse(max_msg_size=1024, heartbeat=10, autoclose=False)
         await ws.prepare(request)
         if self.active is not None:
             await ws.send_json(
@@ -197,8 +200,14 @@ def application(server: Server) -> web.Application:
     return app
 
 
+def stop_server(_signum, _frame):
+    # Route terminal closure and suspension through aiohttp's normal shutdown.
+    signal.raise_signal(signal.SIGINT)
+
+
 if __name__ == "__main__":
     with ThreadPoolExecutor(max_workers=1) as worker:
         server = Server(worker, load_model())
-        signal.signal(signal.SIGTSTP, signal.default_int_handler)
+        for sig in (signal.SIGHUP, signal.SIGQUIT, signal.SIGTSTP):
+            signal.signal(sig, stop_server)
         web.run_app(application(server), host=HOST, port=PORT)

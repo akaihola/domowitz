@@ -4,6 +4,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
+import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 import app
@@ -21,7 +22,8 @@ async def decode(_path):
     return np.zeros(3 * RATE)
 
 
-def test_websocket_owns_output_and_disconnect_releases(monkeypatch, tmp_path):
+@pytest.mark.kwparametrize(dict(stop=True), dict(stop=False))
+def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, stop):
     device = tmp_path / "fake-midi"
     device.touch()
     monkeypatch.setattr("piano.piano_device", lambda: device)
@@ -56,7 +58,14 @@ def test_websocket_owns_output_and_disconnect_releases(monkeypatch, tmp_path):
             }
         )
         assert (await ws.receive_json())["count"] == 1
+        if stop:
+            await ws.send_json({"type": "stop"})
+            while not device.read_bytes().endswith(b"\xb0{\0"):
+                await asyncio.sleep(0.005)
         await ws.close()
+        next_ws = await client.ws_connect(SESSION, headers=HEADERS)
+        assert (await next_ws.receive_json())["type"] == "video"
+        await next_ws.close()
 
     async def run():
         with ThreadPoolExecutor(max_workers=1) as pool:
