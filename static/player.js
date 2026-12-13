@@ -12,6 +12,42 @@ let running = false;
 let awaitingMedia = false;
 let scrubbing = null;
 let idleTimer;
+let embed;
+let fallback = false;
+let selection = 0;
+const youtube = "https://www.youtube.com";
+
+function openPreview(item) {
+  embed = document.createElement("iframe");
+  embed.title = item.title;
+  embed.allow = "autoplay; encrypted-media; fullscreen";
+  embed.referrerPolicy = "strict-origin-when-cross-origin";
+  embed.src = youtube + "/embed/" + item.id + "?autoplay=1&playsinline=1&enablejsapi=1&origin=" +
+    encodeURIComponent(location.origin);
+  // Subscribe to player errors without running third-party scripts in the MIDI UI.
+  embed.onload = event => {
+    event.target.contentWindow?.postMessage(JSON.stringify({event: "listening", id: 1}), youtube);
+  };
+  $("screen").append(embed);
+  $("stop").disabled = false;
+}
+
+function closePreview() {
+  fallback = false;
+  embed?.remove();
+  embed = null;
+}
+
+window.addEventListener("message", event => {
+  if (!embed || event.source !== embed.contentWindow || event.origin !== youtube) return;
+  let message;
+  try { message = JSON.parse(event.data); } catch { return; }
+  if (message?.event !== "onError" || document.hidden) return;
+  closePreview();
+  statusLine.textContent = "YouTube declined the embed. Opening local preview…";
+  if (video.readyState >= 3) begin("preview");
+  else fallback = true;
+});
 
 function clock(seconds) {
   return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
@@ -113,6 +149,7 @@ async function startVideo(token) {
 }
 
 function begin(next) {
+  closePreview();
   if (document.hidden || !video.src || next === "paused") return;
   if (next === "piano" && !$("delay").reportValidity()) return;
   pause();
@@ -183,14 +220,16 @@ function receive(data) {
 }
 
 async function select(item) {
-  pause("Loading recording…");
-  const token = run;
+  closePreview();
+  pause("Preparing local playback…");
+  const token = ++selection;
   for (const id of controls) $(id).disabled = true;
   $("output").value = "silent";
   labels();
   $("title").textContent = item.title;
   $("cover").hidden = false;
-  $("hint").textContent = "Loading recording…";
+  $("hint").textContent = "Preparing local playback…";
+  openPreview(item);
   $("duration").textContent = $("position").textContent = "0:00";
   $("progress").textContent = "";
   $("seek").value = 0;
@@ -205,7 +244,7 @@ async function select(item) {
       old.close();
     });
   }
-  if (token !== run) return;
+  if (token !== selection) return;
   const ws = new WebSocket("ws://" + location.host + "/session/" + item.id);
   socket = ws;
   let error;
@@ -216,9 +255,11 @@ async function select(item) {
   };
   ws.onclose = () => {
     if (ws !== socket) return;
+    fallback = false;
     pause(error || "Disconnected. Select the recording again.");
     $("hint").textContent = "Recording unavailable";
     for (const id of controls) $(id).disabled = true;
+    if (embed) $("stop").disabled = false;
   };
 }
 
@@ -228,9 +269,10 @@ video.oncanplay = () => {
     $("duration").textContent = clock(video.duration);
     $("seek").max = video.duration;
     for (const id of controls) $(id).disabled = false;
-    statusLine.textContent = "Ready to preview";
+    statusLine.textContent = embed ? "Local playback ready · starts at 0:00" : "Ready";
     $("progress").textContent ||= "Transcribing…";
   }
+  if (fallback) begin("preview");
   whenReady();
 };
 video.onseeked = () => {
@@ -249,7 +291,11 @@ video.onwaiting = () => {
 video.onerror = () => pause("Video failed to load. Select another performance.");
 $("play").onclick = () => mode === "piano" ? pause() : begin("piano");
 $("preview").onclick = () => mode === "preview" ? pause() : begin("preview");
-$("stop").onclick = () => { pause("Stopped"); video.currentTime = 0; };
+$("stop").onclick = () => {
+  closePreview();
+  pause("Stopped");
+  if (video.src) video.currentTime = 0;
+};
 $("back").onclick = () => seekTo(video.currentTime - 10);
 $("forward").onclick = () => seekTo(video.currentTime + 10);
 $("seek").oninput = event => {
@@ -269,8 +315,13 @@ $("full").onclick = async () => {
 };
 document.onfullscreenchange = showControls;
 for (const name of ["pointermove", "pointerdown", "keydown"]) stage.addEventListener(name, showControls);
-document.onvisibilitychange = () => { if (document.hidden && mode !== "paused") pause(); };
-window.onpagehide = () => { pause(); socket?.close(); };
+document.onvisibilitychange = () => {
+  if (document.hidden) {
+    closePreview();
+    if (mode !== "paused") pause();
+  }
+};
+window.onpagehide = () => { closePreview(); pause(); socket?.close(); };
 setInterval(() => {
   if (mode === "piano") send(running ? "clock" : "waiting", {time: video.currentTime});
 }, 40);

@@ -27,7 +27,11 @@ def main() -> None:
         page.on("websocket", lambda socket: socket.on("framesent", sent))
         page.goto("http://127.0.0.1:18764/")
         page.locator("#results button").first.click()
-        page.get_by_role("button", name="Preview audio").click()
+        assert "autoplay=1" in page.locator("#screen iframe").get_attribute("src")
+        page.wait_for_function("!document.querySelector('#preview').disabled")
+        if page.evaluate("video.paused"):
+            page.click("#preview")
+        assert page.locator("#screen iframe").count() == 0
         page.wait_for_function("!video.paused && !video.muted")
         page.click("#stop")
         page.get_by_role("button", name="Play silently").click()
