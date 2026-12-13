@@ -138,3 +138,14 @@ def test_video_stall_releases_but_keeps_local_instrument():
         assert "stopped advancing" in error["message"]
 
     asyncio.run(asyncio.wait_for(check(), timeout=2))
+
+
+def test_retry_startup_when_rpc_endpoint_is_not_registered(monkeypatch):
+    instrument = Pianoteq(Mock(returncode=None), 12345)
+    monkeypatch.setattr(instrument.http, "request", Mock())
+    response = SimpleNamespace(status=404, read=lambda: b"Not Found")
+    monkeypatch.setattr(instrument.http, "getresponse", lambda: response)
+    with pytest.raises(ConnectionRefusedError):
+        instrument.call("getAudioDeviceInfo")
+    with pytest.raises(OSError, match="Invalid response"):
+        instrument.send(b"\x80<\0")

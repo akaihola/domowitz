@@ -47,6 +47,10 @@ class Pianoteq:
                 {"Content-Type": "application/json"},
             )
             response = self.http.getresponse()
+            # Pianoteq briefly accepts HTTP before registering its JSON-RPC endpoint.
+            if response.status == 404 and method == "getAudioDeviceInfo":
+                message = "Pianoteq is still starting"
+                raise ConnectionRefusedError(message)
             reply = json.loads(response.read())
             if response.status != 200 or "result" not in reply:
                 message = f"Pianoteq rejected {method}"
