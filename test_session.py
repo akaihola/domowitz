@@ -484,3 +484,29 @@ def test_growing_mp4_supports_ranges_and_conversion_before_eof(monkeypatch, tmp_
                 await ws.close()
 
     asyncio.run(asyncio.wait_for(check(), timeout=5))
+
+
+def test_library_rejects_cross_origin_edits_and_invalid_ids(tmp_path):
+    async def check():
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            server = app.Server(pool, None)
+            server.recordings = app.Recordings(tmp_path)
+            async with TestClient(TestServer(app.application(server))) as client:
+                item = {"id": "abcdefghijk", "title": "A performance"}
+                data = {"action": "visit", "item": item}
+                assert (
+                    await client.post(
+                        "/library", json=data, headers={"Host": HEADERS["Host"]}
+                    )
+                ).status == 403
+                assert (
+                    await client.post("/library", json=data, headers=HEADERS)
+                ).status == 200
+                item["id"] = "../not-safe"
+                assert (
+                    await client.post("/library", json=data, headers=HEADERS)
+                ).status == 400
+                saved = await (await client.get("/library", headers=HEADERS)).json()
+                assert [video["id"] for video in saved] == ["abcdefghijk"]
+
+    asyncio.run(check())

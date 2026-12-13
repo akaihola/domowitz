@@ -7,6 +7,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
   <script defer src="/player.js"></script>
+  <script defer src="/library.js"></script>
 </head>
 <body>
   <header>
@@ -20,7 +21,12 @@
         <input id="query" type="search" aria-label="YouTube search or link" placeholder="Search YouTube or paste a link" maxlength="180" required>
         <button aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg></button>
       </form>
-      <p class="label" id="resultsLabel" role="status">Suggested recording</p>
+      <nav id="views" aria-label="Performances">
+        <button value="search" aria-pressed="true">Search</button>
+        <button value="history" aria-pressed="false">History</button>
+        <button value="saved" aria-pressed="false">Bookmarks</button>
+      </nav>
+      <p id="resultsLabel" role="status"></p>
       <div id="results"></div>
     </aside>
     <section aria-label="Player" id="stage">
@@ -34,13 +40,17 @@
       <div id="console">
         <div class="row heading">
           <h2 id="title">No recording selected</h2>
+          <button id="bookmark" aria-label="Bookmark video" aria-pressed="false" disabled>☆</button>
           <button id="copy" disabled>Copy YouTube URL</button>
           <button id="full" aria-label="Toggle fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
         </div>
         <input id="url" aria-label="YouTube URL" readonly hidden>
         <div class="row timeline">
           <time id="position">0:00</time>
-          <input type="range" min="0" max="1" value="0" step="0.05" id="seek" aria-label="Playback position" disabled>
+          <div class="track">
+            <div id="converted" aria-hidden="true"></div>
+            <input type="range" min="0" max="1" value="0" step="0.05" id="seek" aria-label="Playback position" aria-describedby="progress" disabled>
+          </div>
           <time id="duration">0:00</time>
         </div>
         <div class="row actions">
@@ -48,21 +58,24 @@
           <button id="play" class="primary" disabled>Play</button>
           <button id="forward" aria-label="Forward 10 seconds" disabled>+10 s</button>
           <button id="stop" disabled>■ &nbsp;Stop</button>
+          <span id="meter" hidden></span>
         </div>
         <div class="row info">
           <span role="status" id="status">Ready</span>
           <button id="retry" hidden>Reconnect</button>
-          <span id="progress"></span>
+          <span id="progress" class="sr"></span>
         </div>
         <div class="row choices" id="output" role="group" aria-label="Output">
           <span class="label">Output</span>
           <button value="preview" aria-pressed="true" disabled>Preview audio</button>
           <button value="silent" aria-pressed="false" disabled>Silent test</button>
           <button value="pianoteq" aria-pressed="false" disabled>Pianoteq</button>
-          <button value="usb" aria-pressed="false" aria-describedby="warning" disabled>USB · Bösendorfer</button>
+          <div class="usb">
+            <button value="usb" aria-pressed="false" aria-describedby="warning" disabled>USB · Bösendorfer</button>
+            <span id="warning" role="tooltip">Switching to USB during playback moves keys and pedals immediately.</span>
+          </div>
         </div>
         <p id="release" role="alert" hidden></p>
-        <p id="warning">Switching to USB during playback moves keys and pedals immediately.</p>
         <div class="row settings">
           <label>Velocity <output id="force" for="velocity">0.60×</output>
             <input id="velocity" type="range" min="0.1" max="1.5" step="0.05" value="0.6">

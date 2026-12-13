@@ -50,12 +50,23 @@ def video_id(query: str) -> str | None:
     return value if ID.fullmatch(value) else None
 
 
-async def search(query: str) -> list[dict]:
+PAGE_SIZE = 16
+
+
+async def search(query: str, offset: int = 0) -> list[dict]:
     direct = video_id(query)
     if direct:
+        if offset:
+            return []
         return [{"id": direct, "title": f"YouTube · {direct}"}]
     results = await run(
-        *YTDLP, "--flat-playlist", "--dump-json", f"ytsearch8:{query}", timeout=30
+        *YTDLP,
+        "--flat-playlist",
+        "--dump-json",
+        "--playlist-items",
+        f"{offset + 1}:{offset + PAGE_SIZE}",
+        f"ytsearch{offset + PAGE_SIZE}:{query}",
+        timeout=30,
     )
     videos = []
     for line in results.splitlines():

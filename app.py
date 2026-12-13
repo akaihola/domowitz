@@ -49,7 +49,10 @@ async def search(request: web.Request):
     if not 1 <= len(query) <= 180:
         raise web.HTTPBadRequest()
     try:
-        return web.json_response(await media.search(query))
+        offset = int(request.query.get("offset", "0"))
+        if not 0 <= offset <= 10000:
+            raise web.HTTPBadRequest()
+        return web.json_response(await media.search(query, offset))
     except (OSError, ValueError, TimeoutError):
         raise web.HTTPBadGateway() from None
 
@@ -270,7 +273,13 @@ class Server:
                 self.recordings.update(data["item"], data["action"])
             except (TypeError, ValueError, KeyError):
                 raise web.HTTPBadRequest() from None
-        return web.json_response(list(self.recordings.items.values()))
+        stored = {file.stem for file in self.recordings.directory.glob("*.mp4")}
+        return web.json_response(
+            [
+                item | {"stored": item["id"] in stored}
+                for item in self.recordings.items.values()
+            ]
+        )
 
     async def enhancement(self, request: web.Request):
         job = self.enhancements.get(request.path)
@@ -596,7 +605,7 @@ def application(server: Server) -> web.Application:
     app.router.add_get("/enhance/{token}", server.enhancement, allow_head=False)
     app.router.add_post("/enhance/{token}", server.enhancement)
     app.router.add_get("/session/{identifier}", server.connect)
-    for path in ("/", "/player.js", "/style.css"):
+    for path in ("/", "/player.js", "/library.js", "/style.css"):
         app.router.add_get(path, static_file)
     return app
 

@@ -229,53 +229,6 @@ function clock(seconds) {
   return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
 }
 
-function results(items) {
-  $("results").replaceChildren();
-  for (const item of items) {
-    const button = document.createElement("button");
-    const thumb = new Image();
-    thumb.src = "https://i.ytimg.com/vi/" + item.id + "/mqdefault.jpg";
-    thumb.alt = "";
-    thumb.referrerPolicy = "no-referrer";
-    const text = document.createElement("span");
-    text.textContent = item.title;
-    const caption = document.createElement("small");
-    caption.textContent = [item.by, item.seconds && clock(item.seconds)].filter(Boolean).join(" · ");
-    text.append(caption);
-    button.append(thumb, text);
-    button.onclick = () => {
-      for (const other of $("results").children) other.removeAttribute("aria-current");
-      button.setAttribute("aria-current", "true");
-      select(item);
-    };
-    $("results").append(button);
-  }
-}
-
-results([{
-  id: "bVBvn7Ql9NY", title: "Scriabin · Étude in D♯ minor, Op. 8 No. 12",
-  by: "Vladimir Horowitz · 1962", seconds: 130
-}]);
-
-$("search").onsubmit = async event => {
-  event.preventDefault();
-  const button = event.target.querySelector("button");
-  button.disabled = true;
-  const label = $("resultsLabel");
-  label.textContent = "Searching YouTube…";
-  try {
-    const response = await fetch("/search?q=" + encodeURIComponent($("query").value));
-    if (!response.ok) throw new Error();
-    const items = await response.json();
-    label.textContent = items.length ? "YouTube results" : "No results. Try a different title.";
-    results(items);
-  } catch {
-    label.textContent = "Search failed. Try a YouTube link.";
-  } finally {
-    button.disabled = false;
-  }
-};
-
 function send(type, fields = {}) {
   if (socket?.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({type, run, velocity: +$("velocity").value, ...fields}));
@@ -338,6 +291,7 @@ function pause(message = "Paused") {
   changes = [];
   lastSound = undefined;
   video.muted = false;
+  $("meter").hidden = true;
   statusLine.textContent = message;
   labels();
 }
@@ -500,11 +454,13 @@ function receive(data) {
       startStream();
       break;
     case "downloaded":
+      selected.stored = true;
       downloading = false;
       whenReady();
       break;
     case "video":
       downloading = Boolean(data.growing);
+      if (!downloading) selected.stored = true;
       if (video.src && !downloading) {
         previewTime = video.currentTime;
         closePreview();
@@ -521,7 +477,14 @@ function receive(data) {
       break;
     case "progress":
       $("progress").textContent = data.done === data.total ? "Conversion complete" :
-        "Converted " + Math.floor(100 * data.done / data.total) + "%";
+        data.done + " seconds of MIDI ready";
+      $("converted").replaceChildren(...(data.spans || []).map(([start, end]) => {
+        const span = document.createElement("i");
+        span.style.left = (100 * start / data.duration) + "%";
+        span.style.right = Math.max(0, 100 - 100 * end / data.duration) + "%";
+        return span;
+      }));
+      $("seek").title = "Green shows converted MIDI · " + $("progress").textContent;
       break;
     case "go":
       updateSound();
@@ -532,7 +495,9 @@ function receive(data) {
       break;
     case "meter":
       reportSound(data);
-      statusLine.textContent = outputs[output].label +
+      statusLine.textContent = "";
+      $("meter").hidden = false;
+      $("meter").textContent = outputs[output].label +
         " · " + data.count + " notes";
       break;
     case "buffer":
@@ -572,9 +537,14 @@ async function select(item, resumeAt = null) {
   $("title").textContent = item.title;
   $("cover").hidden = false;
   $("hint").textContent = statusLine.textContent;
-  if (resumeAt === null) openPreview(item);
-  else previewTime = resumeAt;
+  if (resumeAt !== null) previewTime = resumeAt;
+  else if (item.stored) {
+    previewTime = 0;
+    fallback = output === "preview";
+    $("hint").textContent = statusLine.textContent = "Opening saved performance…";
+  } else openPreview(item);
   $("duration").textContent = $("position").textContent = "0:00";
+  $("converted").replaceChildren();
   $("progress").textContent = "Loading for MIDI…";
   $("seek").value = 0;
   if (item.seconds) {
@@ -749,3 +719,21 @@ setInterval(() => {
   }
 }, 40);
 labels();
+
+
+const usb = document.querySelector(".usb");
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") usb.classList.add("dismissed");
+});
+for (const name of ["pointerenter", "focusin"]) {
+  usb.addEventListener(name, () => usb.classList.remove("dismissed"));
+}
+
+// Measure the player without its header so hiding it cannot cause a layout loop.
+function fitPlayer() {
+  if (document.fullscreenElement) return;
+  document.body.classList.toggle("compact", stage.offsetHeight - $("screen").offsetHeight + stage.clientWidth * 9 / 16 + 112 > innerHeight || innerWidth <= 820);
+}
+new ResizeObserver(fitPlayer).observe(stage);
+window.addEventListener("resize", fitPlayer);
+fitPlayer();
