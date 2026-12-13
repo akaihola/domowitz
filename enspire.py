@@ -115,9 +115,14 @@ class Enspire:
         else:
             path = f"setVol.php?main={value}"
         await get(client, path)
-        for wait in (0.1, 0.3, 0.6):
+        # A mode switch can briefly make the status unreadable. Retry only
+        # the status request, never the command that moved the mechanism.
+        for wait in (0.1, 0.3, 0.6, 1.0):
             await asyncio.sleep(wait)
-            state = await read_state(client)
+            try:
+                state = await read_state(client)
+            except (ClientError, OSError, ValueError, KeyError, TypeError):
+                continue
             if state[name] == value:
                 return state
         raise web.HTTPBadGateway(

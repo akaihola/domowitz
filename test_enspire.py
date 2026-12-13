@@ -25,18 +25,24 @@ def test_piano_controls(monkeypatch):
     }
     identity = {"id": enspire.DEVICE}
     calls = []
+    switching = False
 
     async def device(request):
+        nonlocal switching
         calls.append(request.path_qs)
         if request.path == "/getSysInfo.php":
             if identity["id"] == "redirect":
                 raise web.HTTPFound("/setVol.php?main=99")
             return web.json_response(identity)
         if request.path == "/master.json":
+            if switching:
+                switching = False
+                return web.json_response(state | {"piano": {"quiet": "transition"}})
             return web.json_response(state)
         if request.path == "/setVol.php":
             state["vol"]["main"] = int(request.query["main"])
         elif request.path == "/setPiano.php":
+            switching = True
             state["piano"]["quiet"] = request.query["quiet"]
         return web.Response()
 
