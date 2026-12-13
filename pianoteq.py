@@ -56,10 +56,11 @@ class Pianoteq:
                 message = f"Pianoteq rejected {method}"
                 raise OSError(message)
             return reply["result"]
-        except ConnectionError:
-            # RemoteDisconnected is also an HTTPException. Let launch retry it.
-            raise
         except (ValueError, HTTPException) as exc:
+            # Retry a dropped or incomplete startup probe, never a MIDI message.
+            if method == "getAudioDeviceInfo":
+                message = "Pianoteq is still starting"
+                raise ConnectionRefusedError(message) from exc
             message = "Invalid response from Pianoteq"
             raise OSError(message) from exc
         finally:

@@ -166,6 +166,7 @@ def test_retry_disconnected_readiness_probe_but_never_repeat_notes(
     http = Mock()
     http.getresponse.side_effect = [
         RemoteDisconnected("closed"),
+        SimpleNamespace(status=200, read=lambda: b""),
         ready,
         RemoteDisconnected("closed"),
     ]
@@ -173,9 +174,13 @@ def test_retry_disconnected_readiness_probe_but_never_repeat_notes(
 
     async def check():
         async with pianoteq.launch() as instrument:
-            with pytest.raises(RemoteDisconnected):
+            with pytest.raises(OSError, match="Invalid response from Pianoteq"):
                 instrument.send(b"\x90<@")
             assert instrument.failed
-            assert http.request.call_count == 3
+            methods = [
+                json.loads(call.args[2])["method"]
+                for call in http.request.call_args_list
+            ]
+            assert methods == ["getAudioDeviceInfo"] * 3 + ["midiSend"]
 
     asyncio.run(check())

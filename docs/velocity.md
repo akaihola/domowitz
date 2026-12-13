@@ -31,6 +31,7 @@ velocity_out = clamp((velocity_in × A) div 100, 1, 127)
 ```
 
 The reset values are 100, 127 and 127 respectively. They preserve the incoming velocity.
+The router checks CC7 and CC11 on channel 1. CC121 resets both.
 Domowitz sends none of these three controls. Velocity zero still means release.
 
 <details>
@@ -42,7 +43,8 @@ Domowitz sends none of these three controls. Velocity zero still means release.
   Version 5.02.00 uses the same calculation at `0xabc4`.
 - `SendMidiPrm` at `0xa2e4` packs `6C B0 07 C` for route `0x1c`.
   The MIDI router’s ordinary CC7 check expects `B0 07` at the start of the message.
-  I could not establish that the processor applies the main volume through this check.
+  The main command has source zero. In `patch_SEQandMIDIIN_ToDevice`, that source bypasses `_pre_writeHPI`.
+  How the receiving piano processor uses the command remains unknown.
 - In `midipatchd`, inspect `PianoPartPrmReset` at `0x9d1c`, `UpdatePianoPartVelocityATT` at `0x9d6c` and `_pre_writeHPI` at `0xa5a8`.
   The piano route uses `PianoPartVelocityATT`. The separate `VelocityATTseq2tg` calculation concerns the tone generator.
 
