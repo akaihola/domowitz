@@ -1,13 +1,24 @@
 """Read and change two settings on a configured ENSPIRE over the local network."""
 
 import asyncio
+import re
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, TCPConnector, web
 
-DEVICE = "DKV000000000000"
-BASE = "http://example.invalid/ctrl/"
+
+def configured_device(path: Path) -> str | None:
+    try:
+        device = path.read_text(encoding="ascii").strip().upper()
+    except (OSError, UnicodeError):
+        return None
+    return device if re.fullmatch(r"DKV[0-9A-F]{12}", device) else None
+
+
+DEVICE = configured_device(Path(__file__).with_name(".piano-id"))
+BASE = f"http://{DEVICE}.local/ctrl/" if DEVICE else ""
 
 
 def valid_volume(value):
@@ -66,6 +77,10 @@ class Enspire:
             self.usb_until = time.monotonic() + max(0.5, delay)
 
     async def settings(self, request: web.Request):
+        if not DEVICE:
+            raise web.HTTPConflict(
+                text="For network controls, set the ENSPIRE ID in .piano-id and restart Domowitz."
+            )
         change = {}
         if request.method == "POST":
             try:

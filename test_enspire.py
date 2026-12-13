@@ -11,9 +11,45 @@ import app
 import enspire
 
 HEADERS = {"Host": f"{app.HOST}:{app.PORT}", "Origin": app.ORIGIN}
+TEST_DEVICE = "DKV000000000001"
+
+
+def test_configured_device(tmp_path):
+    path = tmp_path / ".piano-id"
+    assert enspire.configured_device(path) is None
+    for data in (b"", b"\xff", b"DKV123", b"DKV000000000001.example.com/"):
+        path.write_bytes(data)
+        assert enspire.configured_device(path) is None
+    path.write_text(TEST_DEVICE.lower() + "\n")
+    assert enspire.configured_device(path) == TEST_DEVICE
+
+
+def test_unconfigured_piano_keeps_usb_available(monkeypatch):
+    monkeypatch.setattr(enspire, "DEVICE", None)
+
+    def unexpected_connection(**kwargs):
+        pytest.fail("No piano requests without a configured ID")
+
+    monkeypatch.setattr(enspire, "ClientSession", unexpected_connection)
+
+    async def run():
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            server = app.Server(pool, None)
+            async with TestClient(TestServer(app.application(server))) as client:
+                for method in ("GET", "POST"):
+                    response = await client.request(
+                        method, "/piano", headers=HEADERS, json={"volume": 60}
+                    )
+                    assert response.status == 409
+                    assert ".piano-id" in await response.text()
+                with server.enspire.usb_playback(0):
+                    assert server.enspire.usb_until == float("inf")
+
+    asyncio.run(run())
 
 
 def test_piano_controls(monkeypatch):
+    monkeypatch.setattr(enspire, "DEVICE", TEST_DEVICE)
     state: dict = {
         "vol": {"main": 50},
         "piano": {"quiet": "acoustic"},
