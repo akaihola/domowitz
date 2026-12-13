@@ -75,7 +75,7 @@ $("copy").onclick = async () => {
 $("retry").onclick = () => select(selected, embed ? previewTime : retryAt);
 let jobURL;
 let jobTimer;
-let enhanced = false;
+let version = "original";
 const youtube = "https://www.youtube.com";
 
 function youtubeCommand(func, args = []) {
@@ -277,8 +277,9 @@ function labels() {
   for (const id of ["back", "forward", "seek"]) $(id).disabled = !localReady && !preview;
   $("stop").disabled = !localReady && !embed && !fallback;
   $("delay").disabled = playing || output === "preview";
-  $("liftLabel").hidden = output !== "usb";
-  $("lift").disabled = playing;
+  $("liftLabel").hidden = output !== "usb" || version !== "original";
+  $("lift").disabled = playing || version !== "original";
+  versionHint();
   pianoButtons();
   for (const button of outputButtons) {
     button.setAttribute("aria-pressed", String(button.value === output));
@@ -366,7 +367,7 @@ function whenReady() {
     statusLine.textContent = (rebuffer ? "Buffering notes at " : "Preparing notes at ") +
       clock(video.currentTime) + "…";
     send("play", {time: video.currentTime, delay: +$("delay").value / 1000,
-                  output, enhanced, rebuffer, lift: output === "usb" ? +$("lift").value : 0});
+                  output, version, rebuffer, lift: output === "usb" && version === "original" ? +$("lift").value : 0});
   }
 }
 
@@ -394,17 +395,49 @@ function showTime() {
   $("seek").value = position();
 }
 
-function setVersion(value) {
-  enhanced = value;
-  for (const button of $("version").querySelectorAll("button")) {
-    button.setAttribute("aria-pressed", String((button.value === "enhanced") === value));
+function versionHint() {
+  const hints = [];
+  if (output === "preview") hints.push("Choose a MIDI output to hear differences.");
+  if (version.startsWith("aria")) hints.push("Aria notes can already include sustain.");
+  if (version.endsWith("_fang") || version === "blend") {
+    hints.push("Continuous pedal depth · untested on the Bösendorfer.");
   }
+  $("versionHint").textContent = hints.join(" ");
+}
+
+function showVersions(versions, review) {
+  const group = $("version");
+  for (const [id, label] of Object.entries(versions)) {
+    if ([...group.children].some(b => b.value === id)) continue;
+    const button = document.createElement("button");
+    button.value = id;
+    button.textContent = label;
+    button.setAttribute("aria-pressed", String(id === version));
+    button.onclick = () => {
+      if (id === version) return;
+      version = id;
+      $("currentVersion").textContent = label;
+      for (const b of group.children) b.setAttribute("aria-pressed", String(b === button));
+      if (playing && !embed && output !== "preview") begin();
+      else labels();
+    };
+    group.append(button);
+  }
+  $("reviewText").textContent = review || "";
+  $("review").hidden = !review;
+  $("comparison").hidden = group.hidden = false;
+  versionHint();
 }
 
 function resetJob(message) {
   clearTimeout(jobTimer);
   jobURL = null;
-  setVersion(false);
+  version = "original";
+  $("comparison").hidden = true;
+  $("comparison").open = true;
+  $("review").open = false;
+  $("currentVersion").textContent = "Original";
+  $("version").replaceChildren();
   $("version").hidden = true;
   $("thread").hidden = true;
   $("enhance").disabled = true;
@@ -430,15 +463,17 @@ async function checkJob(start = false) {
       $("thread").hidden = false;
     }
     $("job").textContent = data.message || "";
+    if (data.versions) showVersions(data.versions, data.review);
     if (data.ready) {
-      $("version").hidden = false;
-      $("enhance").hidden = true;
+      $("enhance").hidden = !data.canStart;
+      $("enhance").disabled = !data.canStart;
+      $("enhance").textContent = "Generate comparisons";
       return;
     }
     if (data.canStart) {
       $("enhance").disabled = false;
       if (!data.message) {
-        $("job").textContent = "Starts a T3 Code thread with GPT-6.3 Astra";
+        $("job").textContent = "Compare versions in T3 Code with Astra · may take as long as the piece or longer";
         return;
       }
       $("enhance").textContent = "Retry enhancement";
@@ -451,14 +486,6 @@ async function checkJob(start = false) {
 }
 
 $("enhance").onclick = () => checkJob(true);
-for (const button of $("version").querySelectorAll("button")) {
-  button.onclick = () => {
-    const next = button.value === "enhanced";
-    if (next === enhanced) return;
-    setVersion(next);
-    if (playing && output !== "preview") begin();
-  };
-}
 
 function receive(data) {
   if (data.run !== undefined && data.run !== run) return;

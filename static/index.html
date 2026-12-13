@@ -103,11 +103,15 @@
         </div>
         <div class="row revision">
           <button id="enhance" disabled>Enhance with score</button>
-          <div class="row choices" id="version" role="group" aria-label="MIDI version" hidden>
-            <span class="label">MIDI</span>
-            <button value="original" aria-pressed="true">Original</button>
-            <button value="enhanced" aria-pressed="false">Score-enhanced</button>
-          </div>
+          <details id="comparison" hidden open>
+            <summary>Compare MIDI · <strong id="currentVersion">Original</strong></summary>
+            <div class="row choices" id="version" role="group" aria-label="MIDI version" hidden></div>
+            <div id="versionHint" role="status"></div>
+            <details id="review" hidden>
+              <summary>Astra’s listening notes</summary>
+              <p id="reviewText"></p>
+            </details>
+          </details>
           <span id="job" role="status">Starts a T3 Code thread after conversion</span>
           <a id="thread" target="_blank" rel="noopener noreferrer" hidden>Open T3 thread ↗</a>
         </div>

@@ -96,7 +96,12 @@ video { position: absolute; width: 100%; height: 100%; display: block }
 #pianoNotice[hidden], #liftLabel[hidden] { display: none }
 .revision { flex-wrap: wrap; justify-content: start; font-size: .84rem; color: var(--muted); margin-top: 12px }
 .revision a { color: var(--wine) }
-#version { margin: 0 }
+#comparison { width: 100%; color: var(--ink) }
+#comparison summary { cursor: pointer; color: var(--wine); padding: 3px 0 }
+#version { margin: 5px 0; gap: 5px }
+#version button { font-size: .82rem; padding: 5px 9px; min-height: 34px }
+#reviewText { margin: 3px 0; overflow-wrap: anywhere; white-space: pre-line }
+#versionHint { color: var(--muted) }
 #version[hidden] { display: none }
 output { text-align: right }
 #stage:fullscreen { display: flex; flex-direction: column; background: #000 }

@@ -55,7 +55,131 @@ def check_instrument(page):
     page.locator("#pianoNotice").wait_for(state="hidden")
 
 
+def check_comparisons():
+    """A fully intercepted comparison. No T3 launch, piano, YouTube or player server."""
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    from urllib.parse import urlparse
+
+    with tempfile.TemporaryDirectory() as temp:
+        movie = Path(temp) / "fixture.mp4"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=320x180:rate=25",
+                "-t",
+                "12",
+                "-c:v",
+                "libx264",
+                "-movflags",
+                "+faststart",
+                str(movie),
+            ],
+            check=True,
+        )
+        clip = movie.read_bytes()
+    calls = []
+    commands = []
+    versions = {
+        "original": "Original",
+        "enhanced": "Score-enhanced",
+        "aria": "Aria",
+        "kong_fang": "Kong + Fang",
+    }
+
+    def route(request):
+        path = urlparse(request.request.url).path
+        if path in ("/", "/player.js", "/library.js", "/style.css"):
+            request.fulfill(path=Path("static") / (path[1:] or "index.html"))
+        elif path == "/library":
+            request.fulfill(json=[])
+        elif path == "/fixture":
+            request.fulfill(content_type="video/mp4", body=clip)
+        elif path == "/compare":
+            calls.append(request.request.method)
+            if len(calls) == 1:
+                request.fulfill(json={"canStart": True})
+            elif len(calls) == 2:
+                request.fulfill(json={"message": "Review and settle the T3 thread."})
+            else:
+                request.fulfill(
+                    json={
+                        "ready": True,
+                        "versions": versions,
+                        "review": "Listen at 0:04 <b>cue</b>",
+                    }
+                )
+        else:
+            request.abort()
+
+    def session(ws):
+        def message(frame):
+            command = json.loads(frame)
+            commands.append(command)
+            if command["type"] == "play":
+                ws.send(json.dumps({"type": "go", "run": command["run"]}))
+
+        ws.on_message(message)
+        ws.send(json.dumps({"type": "video", "url": recording}))
+        ws.send(json.dumps({"type": "enhancement", "url": "/compare"}))
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            executable_path=which("chromium"), args=["--mute-audio"]
+        )
+        page = browser.new_page()
+        page.set_default_timeout(6000)
+        page.route("**/*", route)
+        page.route_web_socket("**/session/**", session)
+        check_instrument(page)
+        recording = page.evaluate(
+            "async () => URL.createObjectURL(await (await fetch('/fixture')).blob())"
+        )
+        page.evaluate('select({title:"Fixture",id:"bVBvn7Ql9NY",stored:true})')
+        page.wait_for_function("localReady && running")
+        page.click("#stop")
+        page.click("#output button[value=silent]")
+        page.click("#enhance")
+        page.get_by_text("Review and settle the T3 thread.").wait_for()
+        assert page.locator("#version").is_hidden()
+        page.evaluate("checkJob()")
+        assert calls == ["GET", "POST", "GET"]
+        assert page.locator("#version [aria-pressed=true]").inner_text() == "Original"
+        assert not page.locator("#reviewText b").count()
+        page.click("#version button[value=aria]")
+        assert not any(c["type"] == "play" for c in commands)
+        page.click("#play")
+        page.wait_for_function("running && video.currentTime>.25")
+        page.click("#version button[value=kong_fang]")
+        page.wait_for_function("running && version==='kong_fang'")
+        page.click("#version button[value=original]")
+        page.wait_for_function("running && version==='original'")
+        page.click("#stop")
+        actions = [c for c in commands if c["type"] in ("stop", "play")]
+        starts = [c for c in actions if c["type"] == "play"]
+        assert [c["version"] for c in starts] == ["aria", "kong_fang", "original"]
+        assert starts[2]["time"] >= starts[1]["time"] >= 0.25
+        assert all(
+            actions[i - 1]["type"] == "stop"
+            for i, c in enumerate(actions)
+            if c["type"] == "play"
+        )
+        browser.close()
+
+
 def main() -> None:
+    import sys
+
+    if "--comparison" in sys.argv:
+        check_comparisons()
+        print("Isolated comparison passed.")
+        return
     starts = []
 
     def sent(frame):
@@ -211,7 +335,15 @@ def main() -> None:
             elif len(calls) == 2:
                 route.fulfill(json={"message": "Awaiting settlement"})
             else:
-                route.fulfill(json={"ready": True})
+                route.fulfill(
+                    json={
+                        "ready": True,
+                        "versions": {
+                            "original": "Original",
+                            "enhanced": "Score-enhanced",
+                        },
+                    }
+                )
 
         page.route_web_socket("**/session/**", mock_session)
         page.route("**/fake-job", job)
