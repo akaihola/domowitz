@@ -27,7 +27,9 @@ def main() -> None:
         page.on("websocket", lambda socket: socket.on("framesent", sent))
         page.goto("http://127.0.0.1:18764/")
         page.locator("#results button").first.click()
-        assert "autoplay=1" in page.locator("#screen iframe").get_attribute("src")
+        assert "autoplay=1" in (
+            page.locator("#screen iframe").get_attribute("src") or ""
+        )
         page.wait_for_function("!document.querySelector('#preview').disabled")
         if page.evaluate("video.paused"):
             page.click("#preview")
@@ -50,7 +52,7 @@ def main() -> None:
         page.click("#stop")
         page.wait_for_function("video.paused && video.currentTime === 0")
         assert len(starts) == 4, starts
-        assert all(not message["usb"] for message in starts)
+        assert all(message["output"] == "silent" for message in starts)
         browser.close()
     print("Preview, silent playback, fullscreen, skips, pause, resume and stop passed.")
 

@@ -28,7 +28,7 @@ class Score:
 class Playback:
     def __init__(self, command: dict):
         self.run = command["run"]
-        self.usb = command["usb"] is True
+        self.destination = command["output"]
         self.start = float(command["time"])
         self.delay = float(command["delay"])
         self.velocity = float(command["velocity"])
@@ -57,13 +57,13 @@ class Playback:
             raise ValueError(message)
         return self.position + now - self.anchor + self.delay
 
-    async def play(self, score: Score, notify) -> None:
+    async def play(self, score: Score, notify, local_send=None) -> None:
         while not score.ready(self.start, self.start + self.delay + 0.5):
             await asyncio.sleep(0.03)
         if self.start >= score.duration:
             await notify("end")
             return
-        with output(self.usb, self.start) as piano:
+        with output(self.destination, self.start, local_send) as piano:
             self.anchor = time.monotonic() + self.delay
             self.last_progress = self.anchor
             started = False

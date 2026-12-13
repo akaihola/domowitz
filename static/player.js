@@ -5,6 +5,11 @@ const video = $("video");
 const stage = $("stage");
 const statusLine = $("status");
 const controls = ["preview", "play", "back", "forward", "stop", "seek"];
+const outputs = {
+  silent: {button: "Play silently", label: "Silent", delay: 500},
+  pianoteq: {button: "Play Pianoteq", label: "Pianoteq", delay: 0},
+  usb: {button: "Play on piano", label: "USB", delay: 500}
+};
 let socket;
 let run = 0;
 let mode = "paused";
@@ -117,7 +122,7 @@ function showControls() {
 function labels() {
   const usb = $("output").value === "usb";
   const playing = mode === "piano";
-  $("play").textContent = playing ? "Pause" : usb ? "Play on piano" : "Play silently";
+  $("play").textContent = playing ? "Pause" : outputs[$("output").value].button;
   $("preview").textContent = mode === "preview" ? "Pause preview" : "Preview audio";
   $("output").disabled = playing;
   $("delay").disabled = playing;
@@ -174,7 +179,7 @@ function whenReady() {
   } else {
     statusLine.textContent = "Preparing piano notes…";
     send("play", {time: video.currentTime, delay: +$("delay").value / 1000,
-                  usb: $("output").value === "usb"});
+                  output: $("output").value});
   }
 }
 
@@ -203,8 +208,11 @@ function receive(data) {
     case "go":
       startVideo(run);
       break;
+    case "starting":
+      statusLine.textContent = "Starting Pianoteq…";
+      break;
     case "meter":
-      statusLine.textContent = ($("output").value === "usb" ? "USB" : "Silent") +
+      statusLine.textContent = outputs[$("output").value].label +
         " · " + data.count + " notes";
       break;
     case "buffer":
@@ -225,6 +233,7 @@ async function select(item) {
   const token = ++selection;
   for (const id of controls) $(id).disabled = true;
   $("output").value = "silent";
+  $("delay").value = outputs.silent.delay;
   labels();
   $("title").textContent = item.title;
   $("cover").hidden = false;
@@ -307,7 +316,13 @@ $("seek").oninput = event => {
   $("position").textContent = clock(+event.target.value);
 };
 $("seek").onchange = event => seekTo(+event.target.value, scrubbing || "paused");
-$("output").onchange = labels;
+$("output").onchange = () => {
+  $("delay").value = outputs[$("output").value].delay;
+  labels();
+};
+$("delay").oninput = () => {
+  if ($("delay").validity.valid) outputs[$("output").value].delay = +$("delay").value;
+};
 $("velocity").oninput = event => { $("force").value = Number(event.target.value).toFixed(2) + "×"; };
 $("full").onclick = async () => {
   if (document.fullscreenElement) await document.exitFullscreen();

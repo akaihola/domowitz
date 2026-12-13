@@ -1,8 +1,7 @@
 """Drive the real WebSocket and USB writer against a regular temporary file."""
 
-import os
-
 import asyncio
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -53,7 +52,7 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, stop):
             {
                 "type": "play",
                 "time": 0,
-                "usb": True,
+                "output": "usb",
                 "delay": 0.1,
                 "velocity": 0.5,
                 "run": 1,
@@ -106,13 +105,14 @@ def test_revisit_resumes_then_reuses_finished_recording(monkeypatch, tmp_path):
     monkeypatch.setattr("app.media.decode", audio)
     monkeypatch.setattr("app.transcribe", convert)
 
-    class Socket:
+    class Socket(app.web.WebSocketResponse):
         def __init__(self):
+            super().__init__()
             self.messages = []
 
-        async def send_json(self, message):
-            self.messages.append(message)
-            if message.get("done") == 1 and len(decodes) == 1 and len(downloads) == 1:
+        async def send_json(self, data, *_args, **_kwargs):
+            self.messages.append(data)
+            if data.get("done") == 1 and len(decodes) == 1 and len(downloads) == 1:
                 raise asyncio.CancelledError
 
     async def visit(server, identifier):

@@ -8,7 +8,9 @@ from transport import Playback, Score
 
 
 def player():
-    return Playback({"run": 1, "time": 0, "usb": False, "delay": 0.5, "velocity": 1})
+    return Playback(
+        {"run": 1, "time": 0, "output": "silent", "delay": 0.5, "velocity": 1}
+    )
 
 
 def test_compensation_counts_in_and_stops_on_stall():

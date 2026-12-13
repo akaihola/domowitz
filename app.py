@@ -5,12 +5,13 @@ import math
 import secrets
 import signal
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
 import media
+import pianoteq
 from recordings import Recordings
 from score import PART, RATE, load_model, transcribe
 from transport import Playback, Score
@@ -58,13 +59,23 @@ class Session:
         self.score = score
         self.player: Playback | None = None
         self.task: asyncio.Task | None = None
+        self.resources = AsyncExitStack()
+        self.instrument: pianoteq.Pianoteq | None = None
 
     async def perform(self, player: Playback) -> None:
         async def notify(kind: str, **fields):
             await self.ws.send_json({"type": kind, "run": player.run, **fields})
 
         try:
-            await player.play(self.score, notify)
+            send = None
+            if player.destination == "pianoteq":
+                if self.instrument is None:
+                    await notify("starting")
+                    self.instrument = await self.resources.enter_async_context(
+                        pianoteq.launch()
+                    )
+                send = self.instrument.send
+            await player.play(self.score, notify, send)
         except (ValueError, OSError) as exc:
             await notify("error", message=str(exc))
         finally:
@@ -94,7 +105,10 @@ class Session:
                             float(command["time"]), asyncio.get_running_loop().time()
                         )
         finally:
-            await cancel(self.task)
+            try:
+                await cancel(self.task)
+            finally:
+                await self.resources.aclose()
 
 
 class Server:

@@ -66,6 +66,6 @@ def test_only_one_matching_card(tmp_path):
 
 def test_silent_mode_never_opens_usb(monkeypatch):
     monkeypatch.setattr("piano.piano_device", pytest.fail)
-    with output(False, 0) as piano:
+    with output("silent", 0) as piano:
         piano.advance({0: Part([Strike(0, 60, 50, 1)], bytes(500))}, 0, 1)
     assert not piano.held

@@ -1,4 +1,4 @@
-"""One channel on the USB ENSPIRE, or the same player with a silent sink."""
+"""One piano channel with identical cleanup for every output."""
 
 import os
 from bisect import bisect_left
@@ -90,12 +90,21 @@ class Piano:
 
 
 @contextmanager
-def output(usb: bool, start: float) -> Generator[Piano]:
-    fd = os.open(piano_device(), os.O_WRONLY | os.O_NONBLOCK) if usb else None
+def output(
+    destination: str, start: float, local_send: Callable[[bytes], None] | None = None
+) -> Generator[Piano]:
+    fd = None
+    if destination == "usb":
+        fd = os.open(piano_device(), os.O_WRONLY | os.O_NONBLOCK)
+    elif destination != "silent" and not (destination == "pianoteq" and local_send):
+        message = "Unknown or unavailable MIDI output"
+        raise ValueError(message)
 
     def send(data: bytes) -> None:
         if fd is not None:
             write_message(fd, data)
+        elif destination == "pianoteq" and local_send:
+            local_send(data)
 
     piano = Piano(send, start)
     try:
