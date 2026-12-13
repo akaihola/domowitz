@@ -41,6 +41,7 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, action):
         foreign = {**HEADERS, "Origin": "https://example.com"}
         assert (await client.get(SESSION, headers=foreign)).status == 403
         ws = await client.ws_connect(SESSION, headers=HEADERS)
+        assert (await ws.receive_json())["type"] == "preview"
         video = await ws.receive_json()
         response = await client.get(
             video["url"], headers={**HEADERS, "Range": "bytes=1-3"}
@@ -347,3 +348,38 @@ def test_release_error_survives_reselection(monkeypatch, tmp_path, caplog):
     asyncio.run(asyncio.wait_for(check(), timeout=3))
     assert "fault=ReleaseError errno=19" in caplog.text
     assert "Device disconnected" in caplog.text
+
+
+def test_declined_embed_can_stream_during_download(monkeypatch, tmp_path):
+    async def check():
+        finish = asyncio.Event()
+
+        async def fetch(_identifier, path):
+            partial = path.with_suffix(".mp4.part")
+            partial.write_bytes(b"opening")
+            await finish.wait()
+            with partial.open("ab") as stream:
+                stream.write(b"second")
+            partial.rename(path)
+
+        monkeypatch.setattr("app.media.download", fetch)
+        monkeypatch.setattr("app.media.decode", decode)
+        monkeypatch.setattr("app.transcribe", lambda *_args: Part([], bytes(500)))
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            server = app.Server(pool, None)
+            server.recordings = app.Recordings(tmp_path)
+            async with TestClient(TestServer(app.application(server))) as client:
+                ws = await client.ws_connect(SESSION, headers=HEADERS)
+                preview = await ws.receive_json()
+                assert preview["type"] == "preview"
+                url = preview["url"]
+                response = await client.get(url, headers=HEADERS)
+                assert response.content_type == "video/mp4"
+                assert await response.content.readexactly(7) == b"opening"
+                finish.set()
+                assert await response.read() == b"second"
+                assert await ws.receive_json() == {"type": "video", "url": url}
+                await ws.close()
+                assert (await client.get(url, headers=HEADERS)).status == 404
+
+    asyncio.run(asyncio.wait_for(check(), timeout=4))

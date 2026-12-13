@@ -7,7 +7,7 @@ import secrets
 import signal
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AsyncExitStack, suppress
+from contextlib import AsyncExitStack, ExitStack, suppress
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
@@ -149,6 +149,9 @@ class Session:
                     )
             else:
                 await notify("error", message=str(exc))
+        except Exception as exc:
+            LOG.exception("%s fault=%s", tag, type(exc).__name__)
+            await notify("error", message="Playback failed. Press Play to retry.")
         finally:
             self.player = None
             now = time.monotonic()
@@ -259,7 +262,36 @@ class Server:
         path = self.files.get(request.path)
         if path is None:
             raise web.HTTPNotFound()
-        return web.FileResponse(path)
+        if path.is_file():
+            return web.FileResponse(path)
+
+        # A declined embed can play the opening of a fast-start MP4 while
+        # yt-dlp writes it. Only the finished file supports seeking and MIDI.
+        partial = path.with_suffix(".mp4.part")
+        response = web.StreamResponse(
+            headers={
+                "Content-Type": "video/mp4",
+                "Cache-Control": "no-store",
+                "X-Frame-Options": "DENY",
+            }
+        )
+        await response.prepare(request)
+        with ExitStack() as stack, suppress(ConnectionResetError):
+            stream = None
+            while request.path in self.files:
+                if request.transport is None or request.transport.is_closing():
+                    break
+                if stream is None:
+                    with suppress(FileNotFoundError):
+                        stream = stack.enter_context(partial.open("rb"))
+                chunk = stream.read(128 * 1024) if stream else b""
+                if chunk:
+                    await response.write(chunk)
+                elif path.exists():
+                    break
+                else:
+                    await asyncio.sleep(0.08)
+        return response
 
     async def prepare(self, session: Session, identifier: str, path: Path) -> None:
         started = time.monotonic()
@@ -270,11 +302,12 @@ class Server:
             cached,
             len(session.score.parts),
         )
-        if not cached:
-            await media.download(identifier, path)
-        LOG.info("%s video_ready elapsed=%.3f", session.tag, time.monotonic() - started)
         url = "/media/" + secrets.token_hex(16)
         self.files[url] = path
+        if not cached:
+            await session.ws.send_json({"type": "preview", "url": url})
+            await media.download(identifier, path)
+        LOG.info("%s video_ready elapsed=%.3f", session.tag, time.monotonic() - started)
         await session.ws.send_json({"type": "video", "url": url})
         score = session.score
         if score.duration:

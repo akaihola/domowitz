@@ -7,6 +7,7 @@
 
 import json
 from shutil import which
+from textwrap import dedent
 
 from playwright.sync_api import sync_playwright
 
@@ -125,7 +126,15 @@ def main() -> None:
                 commands.append(command)
                 if command["type"] == "play":
                     ws.send(
-                        json.dumps({"type": "meter", "run": command["run"], "count": 7})
+                        json.dumps(
+                            {
+                                "type": "meter",
+                                "run": command["run"],
+                                "count": 7,
+                                "sounding": False,
+                                "at": command["time"],
+                            }
+                        )
                     )
 
             ws.on_message(capture)
@@ -207,7 +216,8 @@ def main() -> None:
         page.get_by_text("USB · 7 notes").wait_for()
         # The simulated instrument runs ahead of the paused video.
         assert page.evaluate(
-            """() => {
+            dedent("""\
+            () => {
               const t = video.currentTime;
               receive({type:"meter", count:8, sounding:true, at:t + .5});
               const before = video.muted;
@@ -218,7 +228,7 @@ def main() -> None:
               video.currentTime = t + .9;
               updateSound();
               return [before, during, video.muted];
-            }"""
+            }""")
         ) == [False, True, False]
         assert [c["output"] for c in commands if c["type"] == "play"] == ["usb"]
         browser.close()
