@@ -1,0 +1,85 @@
+"""Convert overlapping windows of mono audio into independent five-second parts."""
+
+import hashlib
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import NamedTuple
+
+import numpy as np
+import torch
+from piano_transcription_inference import PianoTranscription
+
+RATE = 16000
+PART = 5
+WEIGHTS = Path(__file__).parent / ".cache/kong.pth"
+URL = (
+    "https://zenodo.org/records/4034264/files/"
+    "CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth?download=1"
+)
+SHA256 = "c3fa9730725bf4a762f1c14bc80cd5986eacda01b026f5a4a2525cd607876141"
+
+
+def load_model() -> PianoTranscription:
+    WEIGHTS.parent.mkdir(exist_ok=True)
+    source = WEIGHTS
+    if not source.exists():
+        source = WEIGHTS.with_suffix(".part")
+        print("Downloading the piano model (164 MiB)…", flush=True)
+        with urllib.request.urlopen(URL, timeout=60) as response:
+            source.write_bytes(response.read(171966579))
+    with source.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != SHA256:
+            message = f"Model checksum failed. Remove {source} and try again."
+            raise ValueError(message)
+    if source != WEIGHTS:
+        source.replace(WEIGHTS)
+    torch.set_num_threads(4)
+    return PianoTranscription(device="cpu", checkpoint_path=str(WEIGHTS))
+
+
+class Strike(NamedTuple):
+    at: float
+    key: int
+    velocity: int
+    end: float
+
+
+@dataclass
+class Part:
+    notes: list[Strike]
+    # One predicted sustain state per 10 ms, including the state at a seek.
+    sustain: bytes
+
+
+def extract(result: dict, start: int, margin: float) -> Part:
+    notes = []
+    for note in result["est_note_events"]:
+        onset = float(note["onset_time"]) - margin
+        if 0 <= onset < PART:
+            end = start + float(note["offset_time"]) - margin
+            if end > start + onset:
+                notes.append(
+                    Strike(
+                        start + onset,
+                        int(note["midi_note"]),
+                        int(note["velocity"]),
+                        end,
+                    )
+                )
+    frames = result["output_dict"]["pedal_frame_output"][:, 0]
+    first = round(margin * 100)
+    sustain = frames[first : first + PART * 100] >= 0.5
+    return Part(sorted(notes), sustain.tobytes())
+
+
+def transcribe(model: PianoTranscription, audio: np.ndarray, index: int) -> Part:
+    start = index * PART
+    margin = 2.5 if index else 0
+    first = int((start - margin) * RATE)
+    samples = audio[first : first + RATE * 10]
+    # Always feed a complete window, even for the final fraction of a second.
+    window = np.zeros(RATE * 10, dtype=np.float32)
+    window[: len(samples)] = samples
+    result = model.transcribe(window, None)
+    return extract(result, start, margin)
