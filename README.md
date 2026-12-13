@@ -22,16 +22,23 @@ Use uv, Python 3.13, yt-dlp, Node and FFmpeg on x86-64 Linux.
 
 Domowitz remembers Output across selections until you reload the page.
 Each selection opens a YouTube preview. Press **Play** to start a remembered MIDI output.
-YouTube may require a click. With **Preview audio** selected, an embed error starts the local preview instead.
+Use **Copy YouTube URL** beside the title for the original link. If clipboard access fails, copy the selected text.
+With **Preview audio** selected, you can pause and seek in YouTube while the file downloads.
+YouTube may require a click. If it declines the embed, Domowitz tries to play the incoming MP4.
+This fallback supports pause. Seeking and MIDI need the complete file. Some videos need the complete file even for preview.
 Conversion starts during preview. Use recordings you have permission to download.
 Output switches unlock when the local video is ready. Skipping ahead prioritizes the new position.
 The first switch uses YouTube’s last reported position, or zero if none arrived.
 An ad or a different cut can affect this handoff. Further switches use the local video clock.
 
+During MIDI playback, you hear the recording between piano passages, including speech and applause.
+Played notes and sustain mute it until 120 ms after release. The picture determines when the sound switches.
+**Silent test** simulates these changes without sending notes. You can still hear the recording during rests.
+
 ## Play through your computer’s speakers
 
 Select **Pianoteq**. Press **Play** if paused.
-Domowitz mutes the video and sends the same notes and pedals to Pianoteq.
+Domowitz sends the same notes and pedals to Pianoteq.
 The software delay starts at zero. Adjust it separately from the USB delay.
 
 <details>
@@ -54,6 +61,7 @@ Connect your computer to the piano’s square USB TO HOST socket.
 Choosing **USB · Bösendorfer** during playback starts the piano immediately.
 If paused, press **Play** when ready. Selecting another recording never starts USB playback by itself.
 Velocity scales new strikes. Start at 0.60×. The piano’s master volume stays unchanged.
+If soft notes disappear, see [calibrating dynamics][velocity] before increasing the multiplier further.
 
 Pause to adjust piano delay. Use 500 ms with MIDI IN Delay enabled, or start at zero with it disabled.
 Increase the delay if the piano sounds late. Decrease it if the piano sounds early.
@@ -110,7 +118,8 @@ Deleting a job directory removes its result and association. Wait until the thre
 <summary>Recover from a timing error or inspect an incident</summary>
 
 If video jumps or stalls, Domowitz releases the keys and pedals. Press **Play** to resume.
-Conversion continues. If the connection itself closes, select the recording again.
+Conversion continues. If the connection closes, choose **Reconnect** to return paused near the last position.
+Reconnect restores **Original**. Choose **Score-enhanced** again when available, then press **Play**.
 When playback catches up with conversion, Domowitz waits for more notes and restarts automatically.
 
 A systemd user service writes to the user journal. To inspect the last 15 minutes, run
@@ -169,5 +178,6 @@ echo /.agents/vendor/mattpocock-skills >> .git/info/exclude
 [map]: .scratch/first-player/map.md?f
 [player]: http://127.0.0.1:18764/
 [model]: https://zenodo.org/records/4034264
+[velocity]: docs/velocity.md?f
 [agents]: AGENTS.md?f
 [smoke]: check_player.py?f
