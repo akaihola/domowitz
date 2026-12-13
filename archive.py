@@ -62,9 +62,8 @@ class Archive:
                 if note.key in releases:
                     events.append((min(tick, releases[note.key]), 0x80, note.key, 0))
                 events.append((tick, 0x90, note.key, max(1, min(127, note.velocity))))
-                releases[note.key] = min(
-                    round(score.duration * 1000), round(note.end * 1000)
-                )
+                end = min(round(score.duration * 1000), round(note.end * 1000))
+                releases[note.key] = max(tick + 1, end)
         for key, end in releases.items():
             events.append((end, 0x80, key, 0))
         events.append((round(score.duration * 1000), 0xB0, 64, 0))

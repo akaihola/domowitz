@@ -262,20 +262,22 @@ def main() -> None:
             '() => parent.postMessage(JSON.stringify({event: "onError"}), "*")'
         )
         page.locator("#screen iframe").wait_for(state="detached")
-        sessions[2].send(json.dumps({"type": "preview", "url": recording}))
         page.click('#output button[value="preview"]')
-        page.wait_for_function("stream?.currentTime > .1 && playing")
+        sessions[2].send(
+            json.dumps({"type": "video", "url": recording, "growing": True})
+        )
+        page.wait_for_function("video.currentTime > .1 && running")
         page.click("#stop")
-        assert page.evaluate("stream.paused && stream.currentTime === 0")
+        assert page.evaluate("video.paused && video.currentTime === 0")
         page.click("#play")
-        page.wait_for_function("stream?.currentTime > .1 && playing")
+        page.wait_for_function("video.currentTime > .1 && running")
         page.evaluate(
             "Object.defineProperty(document, 'hidden', {value:true, configurable:true});"
             "document.onvisibilitychange(); delete document.hidden"
         )
-        assert page.evaluate("stream.paused && !playing")
+        assert page.evaluate("video.paused && !playing")
         assert page.locator("#play").is_enabled()
-        sessions[2].send(json.dumps({"type": "video", "url": recording}))
+        sessions[2].send(json.dumps({"type": "downloaded"}))
         page.wait_for_function("localReady && !video.seeking && video.currentTime > .1")
         assert page.evaluate("video.paused")
         assert [c["output"] for c in commands if c["type"] == "play"] == ["usb"]
@@ -311,12 +313,17 @@ def main() -> None:
         page.route(
             "**/search?**",
             lambda route: route.fulfill(
-                json=[
-                    {"id": str(i).zfill(11), "title": f"Recording {i}"}
-                    for i in (
-                        range(16) if "offset=0" in route.request.url else range(15, 19)
-                    )
-                ]
+                json={
+                    "next": 16 if "offset=0" in route.request.url else None,
+                    "items": [
+                        {"id": str(i).zfill(11), "title": f"Recording {i}"}
+                        for i in (
+                            range(16)
+                            if "offset=0" in route.request.url
+                            else range(15, 19)
+                        )
+                    ],
+                }
             ),
         )
         page.fill("#query", "sample")

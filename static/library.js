@@ -94,6 +94,7 @@ const observer = new IntersectionObserver(entries => {
 
 function renderLibrary() {
   const scroll = list.scrollTop;
+  const focused = [...list.querySelectorAll("button")].indexOf(document.activeElement);
   observer.disconnect();
   list.replaceChildren();
   const search = view === "search";
@@ -107,6 +108,11 @@ function renderLibrary() {
   if (search && more) {
     list.append(nextPage);
     if (!loading) observer.observe(nextPage);
+  }
+  if (focused >= 0) {
+    const buttons = list.querySelectorAll("button");
+    const replacement = buttons[Math.min(focused, buttons.length - 1)];
+    (replacement || $("views").querySelector("[aria-pressed=true]")).focus({preventScroll:true});
   }
   list.scrollTop = scroll;
 }
@@ -126,6 +132,7 @@ async function loadMore() {
   const current = generation;
   loading = true;
   observer.disconnect();
+  libraryStatus.textContent = "";
   nextPage.disabled = true;
   nextPage.textContent = "Searching…";
   try {
@@ -135,16 +142,24 @@ async function loadMore() {
     if (current !== generation) return;
     const ids = new Set(matches.map(item => item.id));
     const previous = matches.length;
-    for (const item of page) {
+    for (const item of page.items) {
       if (!ids.has(item.id)) matches.push(item);
       ids.add(item.id);
     }
-    offset += page.length;
-    more = page.length === 16 && previous < matches.length && offset <= 10000;
+    offset = page.next;
+    more = offset !== null && previous < matches.length;
     loading = false;
     nextPage.disabled = false;
     nextPage.textContent = "More results";
-    if (view === "search") renderLibrary();
+    if (view === "search") {
+      nextPage.remove();
+      matches.slice(previous).forEach(addResult);
+      if (!matches.length) libraryStatus.textContent = "No results. Try a different title.";
+      if (more) {
+        list.append(nextPage);
+        observer.observe(nextPage);
+      }
+    }
   } catch {
     if (current !== generation) return;
     loading = false;

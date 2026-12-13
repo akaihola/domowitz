@@ -52,8 +52,6 @@ let idleTimer;
 let embed;
 let declined = false;
 let fallback = false;
-let previewURL;
-let stream;
 let selection = 0;
 let selected;
 let retryAt = 0;
@@ -108,68 +106,10 @@ function openPreview(item) {
 
 function closePreview() {
   fallback = false;
-  closeStream();
   if (!embed) return;
   embed.remove();
   if (localReady) transferTime();
   embed = null;
-}
-
-function startStream() {
-  if (!declined || !previewURL || stream || output !== "preview") return;
-  stream = document.createElement("video");
-  stream.playsInline = true;
-  stream.src = previewURL;
-  stream.onplaying = () => {
-    if (stream.paused) return;
-    statusLine.textContent = "Preview · downloading for MIDI…";
-    playing = true;
-    labels();
-  };
-  stream.ontimeupdate = () => {
-    previewTime = stream.currentTime;
-    prioritizePreview();
-    showTime();
-  };
-  $("screen").append(stream);
-  labels();
-  if (fallback && !document.hidden) playStream();
-}
-
-function playStream() {
-  fallback = true;
-  const current = stream;
-  const token = run;
-  stream.play().catch(() => {
-    if (current === stream && token === run && fallback) {
-      statusLine.textContent = "Waiting for the local recording…";
-      closeStream();
-      labels();
-    }
-  });
-}
-
-function pauseStream(stop = false) {
-  fallback = false;
-  stream.pause();
-  if (stop) {
-    // The chunked response has no byte ranges. Reload to start from zero.
-    stream.load();
-    previewTime = 0;
-    showTime();
-  }
-  pause(stop ? "Stopped" : "Paused");
-}
-
-function closeStream() {
-  if (!stream) return;
-  previewTime = stream.currentTime;
-  stream.onplaying = stream.ontimeupdate = null;
-  stream.pause();
-  stream.removeAttribute("src");
-  stream.load();
-  stream.remove();
-  stream = null;
 }
 
 function transferTime() {
@@ -195,7 +135,6 @@ window.addEventListener("message", event => {
     } else {
       statusLine.textContent = fallback ? "YouTube declined the embed. Opening local preview…" :
         "YouTube preview unavailable · downloading…";
-      startStream();
     }
     return;
   }
@@ -263,9 +202,9 @@ function showControls() {
 function labels() {
   $("play").textContent = playing ? "Pause" : "Play";
   const preview = previewControls();
-  $("play").disabled = !localReady && !preview && !stream;
+  $("play").disabled = !localReady && !preview;
   for (const id of ["back", "forward", "seek"]) $(id).disabled = !localReady && !preview;
-  $("stop").disabled = !localReady && !embed && !fallback && !stream;
+  $("stop").disabled = !localReady && !embed && !fallback;
   $("delay").disabled = playing || output === "preview";
   for (const button of outputButtons) {
     button.setAttribute("aria-pressed", String(button.value === output));
@@ -357,7 +296,7 @@ function whenReady() {
 }
 
 function position() {
-  return embed || stream ? previewTime : video.currentTime;
+  return embed ? previewTime : video.currentTime;
 }
 
 function seekTo(target, resume = playing) {
@@ -449,10 +388,6 @@ for (const button of $("version").querySelectorAll("button")) {
 function receive(data) {
   if (data.run !== undefined && data.run !== run) return;
   switch (data.type) {
-    case "preview":
-      previewURL = data.url;
-      startStream();
-      break;
     case "downloaded":
       selected.stored = true;
       downloading = false;
@@ -468,7 +403,6 @@ function receive(data) {
         localReady = false;
         labels();
       }
-      previewURL = null;
       video.src = data.url;
       break;
     case "enhancement":
@@ -526,7 +460,6 @@ async function select(item, resumeAt = null) {
   $("url").value = "https://www.youtube.com/watch?v=" + item.id;
   $("retry").hidden = true;
   closePreview();
-  previewURL = null;
   declined = false;
   pause(resumeAt === null ? "Opening YouTube…" : "Reconnecting…");
   const token = ++selection;
@@ -579,9 +512,7 @@ async function select(item, resumeAt = null) {
   };
   ws.onclose = () => {
     if (ws !== socket) return;
-    retryAt = localReady || embed || stream ? position() : resumeAt || 0;
-    closeStream();
-    previewURL = null;
+    retryAt = localReady || embed ? position() : resumeAt || 0;
     declined = false;
     localReady = false;
     $("retry").hidden = false;
@@ -599,7 +530,6 @@ video.oncanplay = () => {
   if (socket?.readyState !== WebSocket.OPEN || !video.src) return;
   if (!localReady) {
     localReady = true;
-    closeStream();
     if (!embed) transferTime();
     $("cover").hidden = true;
     $("duration").textContent = clock(video.duration);
@@ -632,10 +562,7 @@ video.onwaiting = () => {
 };
 video.onerror = () => pause("Video failed to load. Select another performance.");
 $("play").onclick = () => {
-  if (stream) {
-    if (playing) pauseStream();
-    else playStream();
-  } else if (previewControls()) {
+  if (previewControls()) {
     youtubeCommand(playing ? "pauseVideo" : "playVideo");
   } else if (playing) {
     closePreview();
@@ -643,7 +570,6 @@ $("play").onclick = () => {
   } else begin();
 };
 $("stop").onclick = () => {
-  if (stream) return pauseStream(true);
   if (previewControls() && !localReady) {
     youtubeCommand("pauseVideo");
     youtubeCommand("seekTo", [0, true]);
@@ -674,7 +600,6 @@ for (const button of outputButtons) {
     if (!localReady && declined && button.value === "preview") {
       setOutput("preview");
       fallback = true;
-      startStream();
       return;
     }
     if (!localReady && embed && button.value === "preview") {
@@ -704,11 +629,10 @@ for (const name of ["pointermove", "pointerdown", "keydown"]) stage.addEventList
 document.onvisibilitychange = () => {
   if (document.hidden) {
     mediaEvent("hidden");
-    if (stream) return pauseStream();
     if (embed && !localReady) declined = true;
     closePreview();
-    startStream();
     if (playing) pause();
+    labels();
   }
 };
 window.onpagehide = () => { closePreview(); pause(); socket?.close(); };

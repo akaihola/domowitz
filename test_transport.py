@@ -88,3 +88,24 @@ def test_frozen_clock_uses_stall_watchdog_without_resetting_it():
     assert run.first_advance is None
     with pytest.raises(ValueError, match="stopped advancing"):
         run.due(11.26)
+
+
+def test_search_offset_counts_filtered_results(monkeypatch):
+    import json
+
+    import media
+
+    async def run(*args, **_kwargs):
+        assert "17:32" in args
+        assert "ytsearch32:Debussy" in args
+        return b"\n".join(
+            json.dumps(
+                {"id": str(i).zfill(11) if i else "bad", "title": "Performance"}
+            ).encode()
+            for i in range(16)
+        )
+
+    monkeypatch.setattr(media, "run", run)
+    page = asyncio.run(media.search("Debussy", 16))
+    assert page["next"] == 32
+    assert len(page["items"]) == 15

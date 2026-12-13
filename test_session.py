@@ -40,7 +40,6 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, action):
         foreign = {**HEADERS, "Origin": "https://example.com"}
         assert (await client.get(SESSION, headers=foreign)).status == 403
         ws = await client.ws_connect(SESSION, headers=HEADERS)
-        assert (await ws.receive_json())["type"] == "preview"
         video = await ws.receive_json()
         response = await client.get(
             video["url"], headers={**HEADERS, "Range": "bytes=1-3"}
@@ -351,41 +350,6 @@ def test_release_error_survives_reselection(monkeypatch, tmp_path, caplog):
     assert "Device disconnected" in caplog.text
 
 
-def test_declined_embed_can_stream_during_download(monkeypatch, tmp_path):
-    async def check():
-        finish = asyncio.Event()
-
-        async def fetch(_identifier, path):
-            partial = path.with_suffix(".mp4.part")
-            partial.write_bytes(b"opening")
-            await finish.wait()
-            with partial.open("ab") as stream:
-                stream.write(b"second")
-            partial.rename(path)
-
-        monkeypatch.setattr("app.media.download", fetch)
-        monkeypatch.setattr("app.media.decode", decode)
-        monkeypatch.setattr("app.transcribe", lambda *_args: Part([], bytes(500)))
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            server = app.Server(pool, None)
-            server.recordings = app.Recordings(tmp_path)
-            async with TestClient(TestServer(app.application(server))) as client:
-                ws = await client.ws_connect(SESSION, headers=HEADERS)
-                preview = await ws.receive_json()
-                assert preview["type"] == "preview"
-                url = preview["url"]
-                response = await client.get(url, headers=HEADERS)
-                assert response.content_type == "video/mp4"
-                assert await response.content.readexactly(7) == b"opening"
-                finish.set()
-                assert await response.read() == b"second"
-                assert await ws.receive_json() == {"type": "video", "url": url}
-                await ws.close()
-                assert (await client.get(url, headers=HEADERS)).status == 404
-
-    asyncio.run(asyncio.wait_for(check(), timeout=4))
-
-
 def test_unexpected_playback_failure_stops_only_the_run(monkeypatch, tmp_path):
     async def crash(*_args):
         message = "Synthetic playback failure"
@@ -403,7 +367,6 @@ def test_unexpected_playback_failure_stops_only_the_run(monkeypatch, tmp_path):
                     await ws.send_json(play | {"run": 1})
                     while (reply := await ws.receive_json())["type"] != "error":
                         assert reply["type"] in (
-                            "preview",
                             "video",
                             "progress",
                             "enhancement",
@@ -453,13 +416,23 @@ def test_growing_mp4_supports_ranges_and_conversion_before_eof(monkeypatch, tmp_
         monkeypatch.setattr("app.media.download", fetch)
         monkeypatch.setattr("app.media.duration", length)
         monkeypatch.setattr("app.media.decode", decode_prefix)
-        monkeypatch.setattr("app.transcribe", lambda *_: Part([], bytes(500)))
+        windows = []
+
+        def convert(_model, _audio, index):
+            windows.append(index)
+            return Part([Strike(index + 0.1, 60, 70, index + 0.6)], bytes(500))
+
+        monkeypatch.setattr("app.transcribe", convert)
         with ThreadPoolExecutor(max_workers=1) as pool:
             server = app.Server(pool, None)
             server.recordings = app.Recordings(tmp_path)
             async with TestClient(TestServer(app.application(server))) as client:
                 ws = await client.ws_connect(SESSION, headers=HEADERS)
-                await ws.receive_json()
+                await ws.send_json({"type": "seek", "time": 14})
+                assert (await ws.receive_json())["growing"]
+                assert (await ws.receive_json())["spans"] == [[0, 5]]
+                await ws.close()
+                ws = await client.ws_connect(SESSION, headers=HEADERS)
                 video = await ws.receive_json()
                 assert video["growing"]
                 url = video["url"]
@@ -481,6 +454,14 @@ def test_growing_mp4_supports_ranges_and_conversion_before_eof(monkeypatch, tmp_
                 assert (await ws.receive_json())["type"] == "downloaded"
                 while (reply := await ws.receive_json())["type"] != "enhancement":
                     assert reply["type"] == "progress"
+                assert windows == [0, 5, 10]
+                await ws.close()
+                ws = await client.ws_connect(SESSION, headers=HEADERS)
+                assert (await ws.receive_json())["type"] == "video"
+                assert (await ws.receive_json())["spans"] == [[0, 15]]
+                assert (await ws.receive_json())["type"] == "enhancement"
+                assert windows == [0, 5, 10]
+                assert len(list(tmp_path.rglob("performance.mid"))) == 1
                 await ws.close()
 
     asyncio.run(asyncio.wait_for(check(), timeout=5))

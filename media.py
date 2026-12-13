@@ -53,12 +53,10 @@ def video_id(query: str) -> str | None:
 PAGE_SIZE = 16
 
 
-async def search(query: str, offset: int = 0) -> list[dict]:
+async def search(query: str, offset: int = 0) -> dict:
     direct = video_id(query)
     if direct:
-        if offset:
-            return []
-        return [{"id": direct, "title": f"YouTube · {direct}"}]
+        return {"items": [{"id": direct, "title": f"YouTube · {direct}"}], "next": None}
     results = await run(
         *YTDLP,
         "--flat-playlist",
@@ -69,9 +67,10 @@ async def search(query: str, offset: int = 0) -> list[dict]:
         timeout=30,
     )
     videos = []
-    for line in results.splitlines():
+    lines = results.splitlines()
+    for line in lines:
         item = json.loads(line)
-        if ID.fullmatch(item["id"]):
+        if ID.fullmatch(item.get("id") or "") and item.get("title"):
             videos.append(
                 {
                     "id": item["id"],
@@ -80,7 +79,11 @@ async def search(query: str, offset: int = 0) -> list[dict]:
                     "seconds": item.get("duration"),
                 }
             )
-    return videos
+    following = offset + len(lines)
+    return {
+        "items": videos,
+        "next": following if len(lines) == PAGE_SIZE and following <= 10000 else None,
+    }
 
 
 async def download(identifier: str, path: Path) -> None:

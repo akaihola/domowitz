@@ -35,3 +35,12 @@ def test_promoted_seconds_remain_distinct(tmp_path):
     score = archive.restore()
     assert set(score.parts) == {4, 5}
     assert score.parts[5].notes[0].key == 65
+
+
+def test_midi_keeps_a_release_after_a_submillisecond_strike(tmp_path):
+    archive = Archive(tmp_path, "id", "short")
+    archive.append(1, 0, Part([Strike(0.1, 60, 55, 0.1004)], bytes(100)))
+    archive.export(archive.restore())
+    track = mido.MidiFile(archive.midi).tracks[0]
+    assert track[0].type == "note_on"
+    assert track[1].type == "note_off" and track[1].time == 1

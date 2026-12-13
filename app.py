@@ -8,7 +8,7 @@ import secrets
 import signal
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AsyncExitStack, ExitStack, suppress
+from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
@@ -305,35 +305,7 @@ class Server:
                 lambda: request.path in self.files,
             )
 
-        # A declined embed can play the opening of a fast-start MP4 while
-        # yt-dlp writes it. Use this until we know the byte length.
-        partial = path.with_suffix(".mp4.part")
-        response = web.StreamResponse(
-            headers={
-                "Content-Type": "video/mp4",
-                "Cache-Control": "no-store",
-                "X-Frame-Options": "DENY",
-            }
-        )
-        await response.prepare(request)
-        with ExitStack() as stack, suppress(ConnectionResetError):
-            stream = None
-            while request.path in self.files:
-                if request.transport is None or request.transport.is_closing():
-                    break
-                done = path.exists()
-                if stream is None:
-                    source = path if done else partial
-                    with suppress(FileNotFoundError):
-                        stream = stack.enter_context(source.open("rb"))
-                chunk = stream.read(128 * 1024) if stream else b""
-                if chunk:
-                    await response.write(chunk)
-                elif done:
-                    break
-                else:
-                    await asyncio.sleep(0.08)
-        return response
+        raise web.HTTPNotFound()
 
     async def progress(self, session: Session):
         score = session.score
@@ -426,16 +398,24 @@ class Server:
                         length = partial.stat().st_size
                     except FileNotFoundError:
                         return
-                    if length < last_size + 128 * 1024:
+                    if length >= last_size + 128 * 1024:
+                        last_size = length
+                        try:
+                            audio = await media.decode(partial)
+                        except (FileNotFoundError, ValueError):
+                            continue
+                    if audio is None:
                         await asyncio.wait([download], timeout=0.2)
                         continue
-                    last_size = length
-                    try:
-                        audio = await media.decode(partial)
-                    except (FileNotFoundError, ValueError):
-                        continue
+                    # A far seek can wait for network data. Fill playable gaps meanwhile.
                     if len(audio) < (index + 10) * RATE:
-                        continue
+                        available = len(audio) // RATE - 9
+                        index = next(
+                            (i for i in range(available) if i not in score.parts), -1
+                        )
+                        if index < 0:
+                            await asyncio.wait([download], timeout=0.2)
+                            continue
                 await self.convert_part(session, audio, index, archive)
             return
 
@@ -451,7 +431,6 @@ class Server:
         url = "/media/" + secrets.token_hex(16)
         self.files[url] = path
         if not cached:
-            await session.ws.send_json({"type": "preview", "url": url})
             download = asyncio.create_task(media.download(identifier, path))
             try:
                 await self.opening(session, path, url, download)
