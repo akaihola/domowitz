@@ -16,16 +16,19 @@ The first launch installs dependencies and downloads [Kong’s piano model][mode
 Use uv, Python 3.13, yt-dlp, Node and FFmpeg on x86-64 Linux.
 
 1. Choose Horowitz, search YouTube, or paste a YouTube link. Selecting a result immediately opens its YouTube player.
-2. **Preview audio** plays the local copy. **Play silently** runs the MIDI player without touching USB.
-3. Seek with the slider or jump ten seconds either way. Move the pointer to reveal fullscreen controls.
+2. **Preview audio** is the default output. Choose **Silent test** to check MIDI playback without touching USB.
+3. Switch outputs during playback or pause first. **Play** and **Pause** control the selected output.
+4. Seek with the slider or jump ten seconds either way. Move the pointer to reveal fullscreen controls.
 
 YouTube may require a click to start. If YouTube reports an embed error, Domowitz tries the local preview.
 Conversion starts during preview. Use recordings you have permission to download.
-Local playback starts at the beginning unless you seek first. Skipping ahead prioritizes the new position.
+Output switches unlock when the local video is ready. Skipping ahead prioritizes the new position.
+The first switch uses YouTube’s last reported position, or zero if none arrived.
+An ad or a different cut can affect this handoff. Further switches use the local video clock.
 
 ## Play through your computer’s speakers
 
-Select **Pianoteq · local** under Output, then **Play Pianoteq**.
+Select **Pianoteq**. Press **Play** if paused.
 Domowitz mutes the video and sends the same notes and pedals to Pianoteq.
 The software delay starts at zero. Adjust it separately from the USB delay.
 
@@ -46,7 +49,8 @@ Otherwise Domowitz tries `.cache/pianoteq/bin/Pianoteq 8`, then `Pianoteq 8` on 
 **Playback moves keys and pedals.** Stop other players, check piano mode and start at low volume.
 
 Connect your computer to the piano’s square USB TO HOST socket.
-Choose **USB · Bösendorfer**, then **Play on piano**. Every new selection defaults to silent testing.
+Choosing **USB · Bösendorfer** during playback starts the piano immediately.
+If paused, press **Play** when ready. Each new recording returns to **Preview audio**.
 Velocity scales new strikes. Start at 0.60×. The piano’s master volume stays unchanged.
 
 Pause to adjust piano delay. Use 500 ms with MIDI IN Delay enabled, or start at zero with it disabled.
@@ -57,13 +61,38 @@ Cable loss or forced termination can prevent releases.
 If notes stick, stop other players and verify the Yamaha port with `amidi -l`.
 On that port, reset pedals 64, 66 and 67 and send All Notes Off on channel 1.
 
+## Compare a score-guided version
+
+After conversion, choose **Enhance with score** to start a separate T3 Code thread locally.
+It uses GPT-6.3 Astra with high reasoning effort and standard service. This uses your T3 provider allowance.
+The thread looks for a score, aligns it to this performance and checks possible corrections against the recording.
+
+Follow **Open T3 thread**. Answer any questions there, review the result and settle the thread in T3.
+Domowitz checks every twelve seconds while the recording is selected.
+**Original** and **Score-enhanced** appear only after successful completion, settlement and validation of changed notes.
+If no improvement is supported, the original remains available. Check the thread before retrying.
+
+Switch versions during playback to compare them. Both use the same estimated sustain.
+The choice affects MIDI outputs. **Preview audio** always plays the recording.
+
+<details>
+<summary>Requirements and local files</summary>
+
+Score enhancement requires the T3 command, a running T3 server and this checkout registered as a project.
+The thread runs with the project’s T3 permissions. Its instructions limit work to a private job directory.
+Each request keeps a recording copy and working files under `.cache/enhancements/` outside the eight-video cache.
+Returning to the same recording finds its thread again, including after a server restart and reconversion.
+Deleting a job directory removes its result and association. Wait until the thread finishes before cleanup.
+
+</details>
+
 <details>
 <summary>Timing, accuracy and limits</summary>
 
 - One tab controls playback. Hiding it pauses playback. A stalled video or lost connection stops MIDI output.
 - The server sends channel 1 strikes, explicit releases and estimated on/off sustain.
   Audio cannot reveal precise dynamics or pedal depth. Long holds may end early near window edges.
-- A seek releases all held notes and pedals, then restores estimated sustain and starts at the next attack.
+- A seek or output switch releases all held notes and pedals, then restores estimated sustain and starts at the next attack.
   Video waits through the piano delay on every restart. USB timing still needs a listening test.
 - Local playback needs a combined MP4, usually 360p, under 30 minutes and 300 MB.
   A missing format or YouTube restriction can prevent conversion. You can still try the embed.
