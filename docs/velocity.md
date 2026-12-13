@@ -5,13 +5,53 @@ Raise the instrument volume gradually by ear, keeping Domowitz at 1.00×.
 Compare both quiet notes and accents. Stop if the loudest notes become uncomfortable.
 If accents sound right while soft strikes still vanish, measure the quiet end separately.
 
+## What the master volume does
+
+[Yamaha’s controller manual][volume] says the main slider controls both piano and speakers.
+Static analysis of ENSPIRE firmware shows two distinct calculations.
+
+**Main volume.** For a displayed integer `M` from 0 to 100, the controller sends the piano processor
+
+```text
+C = 10 + floor(0.9 × M)
+```
+
+For example, at 60/100 the command carries 64.
+This value alone cannot tell us the hammer speed or sound pressure of a given note.
+The calculation does not establish a percentage multiplier for MIDI velocity.
+
+**Incoming notes.** The MIDI router separately adjusts nonzero note velocities on the piano route.
+It uses channel volume (CC7), expression (CC11) and MIDI master volume (`V`).
+Each division below rounds down.
+
+```text
+A = ((CC7 × CC11) div 127 × V) div 127
+velocity_out = clamp((velocity_in × A) div 100, 1, 127)
+```
+
+The reset values are 100, 127 and 127 respectively. They preserve the incoming velocity.
+Domowitz sends none of these three controls. Velocity zero still means release.
+
+<details>
+<summary>Where to verify the two calculations</summary>
+
+- The web API’s `set_volume_main` passes the slider value to `soundctrld`.
+  In 5.25.01, `vol_SetMainVol` at `0xac30` calls `vol_SendMainvolToCSP` at `0xabf4`.
+  It multiplies by the double at `0xac20`, truncates, then adds ten.
+  Version 5.02.00 uses the same calculation at `0xabc4`.
+- `SendMidiPrm` at `0xa2e4` packs `6C B0 07 C` for route `0x1c`.
+  The MIDI router’s ordinary CC7 check expects `B0 07` at the start of the message.
+  I could not establish that the processor applies the main volume through this check.
+- In `midipatchd`, inspect `PianoPartPrmReset` at `0x9d1c`, `UpdatePianoPartVelocityATT` at `0x9d6c` and `_pre_writeHPI` at `0xa5a8`.
+  The piano route uses `PianoPartVelocityATT`. The separate `VelocityATTseq2tg` calculation concerns the tone generator.
+
+</details>
+
 ## Why the multiplier can disappoint
 
 [Kong’s model][model] estimates strike velocity from recorded sound.
 [Yamaha’s MIDI chart][chart] accepts attack velocities 1–127. Zero releases the key.
 I found no published velocity-to-loudness curve for this Bösendorfer.
-The [ENSPIRE volume control][volume] affects the piano and speakers.
-Its effect on incoming USB notes here still needs a listening test.
 
 At 1.50×, every estimate from 85 upwards becomes 127.
 Accents lose their differences while a very quiet 12 still becomes only 18.
@@ -30,8 +70,10 @@ A similar test can measure relative levels here without a calibrated sound meter
 3. Record room noise, then repeat isolated notes across bass, middle and treble without pedal.
    Begin softly and use small velocity steps where notes first become audible.
 4. Check for pitched sound above the noise, excluding key clicks. Compare attack levels and count missed strikes.
-5. Choose the quietest reliable strike by ear. Fit a smooth increasing curve that lifts quiet notes while preserving accent differences.
-6. Compare the curve with 1.00× on an unfamiliar passage. Check both melody and accompaniment.
+5. Repeat the same strikes at a second comfortable master setting, changing nothing else.
+   Compare levels for each key and velocity. This separates a general level change from disappearing soft strikes.
+6. Choose the quietest reliable strike by ear. Fit a smooth increasing curve that lifts quiet notes while preserving accent differences.
+7. Compare the curve with 1.00× on an unfamiliar passage. Check both melody and accompaniment.
 
 A microphone measures the piano’s response. The performer’s recording level and intended dynamics remain uncertain.
 Keep any correction optional and specific to USB playback.
