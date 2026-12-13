@@ -44,8 +44,8 @@ def test_cancel_during_count_in_releases_keys(monkeypatch):
         score.add_window(0, Part([Strike(0, 60, 55, 1)], bytes(500)))
         ready = asyncio.Event()
 
-        async def meter(kind, count):
-            assert kind == "meter" and count == 1
+        async def meter(kind, count, sounding, at):
+            assert kind == "meter" and count == 1 and sounding and at < 0.5
             ready.set()
 
         task = asyncio.create_task(player().play(score, meter))

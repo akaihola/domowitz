@@ -21,6 +21,26 @@ let previewSecond = -1;
 let socket;
 let run = 0;
 let running = false;
+// MIDI leads video. Apply its transitions only when the picture reaches them.
+let changes = [];
+let lastSound;
+function updateSound() {
+  while (changes.length && changes[0].at <= video.currentTime + 0.01) {
+    video.muted = changes.shift().sounding;
+  }
+}
+
+function reportSound({sounding, at}) {
+  if (typeof sounding !== "boolean" || sounding === lastSound) return;
+  const releasing = lastSound && !sounding;
+  lastSound = sounding;
+  // Bridge tiny gaps between strikes so the recording does not chatter.
+  if (sounding && changes.at(-1)?.sounding === false && changes.at(-1).at >= at) {
+    changes.pop();
+  }
+  changes.push({sounding, at: releasing ? at + 0.12 : at});
+  updateSound();
+}
 let awaitingMedia = false;
 let rebuffer = false;
 let scrubbing = null;
@@ -245,6 +265,9 @@ function pause(message = "Paused") {
   running = false;
   send("stop");
   video.pause();
+  changes = [];
+  lastSound = undefined;
+  video.muted = false;
   statusLine.textContent = message;
   labels();
 }
@@ -268,7 +291,7 @@ function begin(bufferAt = null) {
   if (output !== "preview" && !$("delay").reportValidity()) return;
   playing = true;
   rebuffer = bufferAt !== null;
-  video.muted = output !== "preview";
+  video.muted = false;
   labels();
   // Re-seek paused video to flush decoded frames before setting the MIDI anchor.
   if (video.ended) video.currentTime = 0;
@@ -402,12 +425,14 @@ function receive(data) {
         "Converted " + Math.floor(100 * data.done / data.total) + "%";
       break;
     case "go":
+      updateSound();
       startVideo(run);
       break;
     case "starting":
       statusLine.textContent = "Starting Pianoteq…";
       break;
     case "meter":
+      reportSound(data);
       statusLine.textContent = outputs[output].label +
         " · " + data.count + " notes";
       break;
@@ -599,6 +624,9 @@ document.onvisibilitychange = () => {
 };
 window.onpagehide = () => { closePreview(); pause(); socket?.close(); };
 setInterval(() => {
-  if (playing && output !== "preview") send(running ? "clock" : "waiting", {time: video.currentTime});
+  if (playing && output !== "preview") {
+    updateSound();
+    send(running ? "clock" : "waiting", {time: video.currentTime});
+  }
 }, 40);
 labels();

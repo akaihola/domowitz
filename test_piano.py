@@ -69,3 +69,16 @@ def test_silent_mode_never_opens_usb(monkeypatch):
     with output("silent", 0) as piano:
         piano.advance({0: Part([Strike(0, 60, 50, 1)], bytes(500))}, 0, 1)
     assert not piano.held
+
+
+def test_original_sound_follows_attacks_and_pedal_since_seek():
+    piano = Piano(lambda _msg: None, 0.2)
+    part = Part(
+        [Strike(0, 60, 72, 0.8), Strike(0.3, 64, 75, 0.4)],
+        bytes([1]) * 60 + bytes(40),
+    )
+    for time, expected in [(0.21, False), (0.32, True), (0.45, True), (0.63, False)]:
+        piano.advance({0: part}, time, 1)
+        assert piano.sounding == expected
+    piano.release()
+    assert not piano.sounding

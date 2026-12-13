@@ -40,10 +40,16 @@ class Piano:
         self.send = send
         self.held: dict[int, float] = {}
         self.pedal = False
+        self.sustained = False
         self.strikes = 0
         self.start = start
         self.index = int(start)
         self.cursor = None
+
+    @property
+    def sounding(self) -> bool:
+        """Only attacks played in this run can ring under the pedal."""
+        return bool(self.held) or self.sustained
 
     def advance(self, parts: dict[int, Part], until: float, velocity: float) -> None:
         """Send each attack once, even if a clock correction goes slightly back."""
@@ -56,6 +62,8 @@ class Piano:
             if down != self.pedal:
                 self.send(bytes([0xB0, 64, 127 if down else 0]))
                 self.pedal = down
+                if not down:
+                    self.sustained = False
             while self.cursor < len(part.notes):
                 note = part.notes[self.cursor]
                 if note.at > until:
@@ -74,6 +82,7 @@ class Piano:
         for key, end in list(self.held.items()):
             if end <= until:
                 self.send(bytes([0x80, key, 0]))
+                self.sustained |= self.pedal
                 del self.held[key]
 
     def release(self) -> None:
@@ -90,7 +99,7 @@ class Piano:
             message = f"Could not release all keys and pedals: {failure}"
             raise ReleaseError(message) from failure
         self.held.clear()
-        self.pedal = False
+        self.pedal = self.sustained = False
 
 
 @contextmanager

@@ -50,7 +50,7 @@ def main() -> None:
         assert page.locator("#screen iframe").count() == 0
         assert page.locator("#output button:visible").count() == 4
         page.click('#output button[value="silent"]')
-        page.wait_for_function("video.currentTime > 0.1 && video.muted")
+        page.wait_for_function("video.currentTime > 0.1 && running")
         page.wait_for_function("!video.paused")
         page.click('#output button[value="preview"]')
         page.wait_for_function(
@@ -61,7 +61,7 @@ def main() -> None:
         assert page.evaluate("video.paused")
         assert len(starts) == 1
         page.click("#play")
-        page.wait_for_function("!video.paused && video.muted")
+        page.wait_for_function("!video.paused && running")
         page.click("#full")
         page.wait_for_function("document.fullscreenElement?.id === 'stage'")
         page.click("#forward")
@@ -89,7 +89,7 @@ def main() -> None:
         )
         assert page.locator("#play").inner_text() == "Play"
         page.click("#play")
-        page.wait_for_function("video.currentTime >= 8 && !video.paused && video.muted")
+        page.wait_for_function("video.currentTime >= 8 && !video.paused && running")
         assert starts[-1]["time"] == 8
         page.evaluate('send("clock", {time: video.currentTime + 3})')
         page.get_by_text("Video jumped.", exact=False).wait_for()
@@ -97,7 +97,7 @@ def main() -> None:
         assert page.locator("#output button:disabled").count() == 0
         assert page.evaluate("video.paused")
         page.click("#play")
-        page.wait_for_function("!video.paused && video.muted")
+        page.wait_for_function("!video.paused && running")
         page.click("#stop")
         page.click("#forward")
         page.wait_for_function("video.currentTime >= 10 && !video.seeking")
@@ -205,6 +205,21 @@ def main() -> None:
         assert not any(c["type"] == "play" for c in commands)
         page.click("#play")
         page.get_by_text("USB · 7 notes").wait_for()
+        # The simulated instrument runs ahead of the paused video.
+        assert page.evaluate(
+            """() => {
+              const t = video.currentTime;
+              receive({type:"meter", count:8, sounding:true, at:t + .5});
+              const before = video.muted;
+              video.currentTime = t + .55;
+              updateSound();
+              const during = video.muted;
+              receive({type:"meter", count:8, sounding:false, at:t + .6});
+              video.currentTime = t + .9;
+              updateSound();
+              return [before, during, video.muted];
+            }"""
+        ) == [False, True, False]
         assert [c["output"] for c in commands if c["type"] == "play"] == ["usb"]
         browser.close()
     print("Preview, silent output, fullscreen, transport and score comparison passed.")

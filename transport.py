@@ -101,14 +101,12 @@ class Playback:
             self.last_progress = self.anchor
             previous = time.monotonic()
             last_update = 0
+            sounding = None
             while True:
                 now = time.monotonic()
                 self.loop_gap = max(self.loop_gap, now - previous)
                 previous = now
                 until = self.due(now)
-                if not self.go_at and now >= self.anchor:
-                    self.go_at = now
-                    await notify("go")
                 if not score.ready(until, until + 0.08):
                     break
                 if not 0.1 <= self.velocity <= 1.5:
@@ -117,8 +115,14 @@ class Playback:
                 target = min(until, score.duration - 0.0001)
                 piano.advance(score.parts, target, self.velocity)
                 self.strikes = piano.strikes
-                if now - last_update > 0.2:
-                    await notify("meter", count=piano.strikes)
+                if sounding != piano.sounding or now - last_update > 0.2:
+                    sounding = piano.sounding
+                    await notify(
+                        "meter", count=piano.strikes, sounding=sounding, at=target
+                    )
                     last_update = now
+                if not self.go_at and now >= self.anchor:
+                    self.go_at = now
+                    await notify("go")
                 await asyncio.sleep(0.004)
         await notify("buffer", at=until)
