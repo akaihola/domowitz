@@ -55,3 +55,49 @@ def test_local_models_against_opening(tmp_path, monkeypatch):
         row for row in json.loads(reference.read_text())["notes"] if row[0] < 20
     ]
     assert len(result["fang"]) == 3000
+
+
+def test_normalization_excludes_padding_and_skips_tiny_tail(monkeypatch):
+    sizes = []
+
+    def window(_model, samples):
+        sizes.append(len(samples))
+        return np.full(3000, 77)
+
+    monkeypatch.setattr(compare, "fang_window", window)
+    for count in (45 * compare.RATE, 30 * compare.RATE + 160):
+        values = compare.fang_track(None, np.zeros(count), count / compare.RATE)
+        assert values == [77] * (count // 160)
+    assert sizes == [480000, 240000, 480000]
+
+
+def test_coincident_attack_does_not_create_zero_length_note():
+    rows = [[0, 60, 78, 1], [0, 60, 70, 2]]
+    notes, _ = compare.stitch(2, lambda _: (rows, [0] * 3000))
+    assert notes == rows[:1]
+
+
+def test_reuse_models_requires_valid_job_recording_and_helper(tmp_path):
+    old = tmp_path / "1"
+    new = tmp_path / "2"
+    old.mkdir()
+    new.mkdir()
+    source = {"job": "1", "duration": 1, "sha256": "test"}
+    result = source | {
+        "notes": [[0, 60, 70, 1]],
+        "pedal": [127] * 100,
+        "fang": [70] * 100,
+        "models": {"helper": "verified"},
+    }
+    compare.save_models(old, result)
+    assert not compare.reuse_models(new, source, {"helper": "changed"})
+    assert not compare.reuse_models(
+        new, source | {"sha256": "different"}, result["models"]
+    )
+    assert compare.reuse_models(new, source, result["models"])
+    assert json.loads((new / "models.json").read_text()) == result | {"job": "2"}
+    for folder in (old, new):
+        (folder / "models.json").write_text(
+            json.dumps(result | {"job": folder.name, "notes": [[0, 60, 1, 0]]})
+        )
+    assert not compare.reuse_models(new, source, result["models"])

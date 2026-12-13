@@ -19,6 +19,7 @@ import torch
 
 import media
 from score import RATE
+from variants import model_tracks, read
 
 TOKEN_LIMIT = 4095
 CACHE = Path(__file__).parent / ".cache/comparison"
@@ -187,6 +188,21 @@ def fang_window(model, y):
     return np.pad(ped, (6, 0), mode="edge")[:3000]
 
 
+def fang_track(model, audio, duration):
+    # Normalize only real samples. A final fragment shorter than one FFT
+    # window inherits the last depth instead of inventing a pedal transition.
+    values = []
+    for first in range(0, len(audio), 30 * RATE):
+        samples = audio[first : first + 30 * RATE]
+        if len(samples) < 2048:
+            break
+        values.extend(fang_window(model, samples).tolist())
+    count = math.ceil(duration * 100)
+    if len(values) < count:
+        values.extend([values[-1] if values else 0] * (count - len(values)))
+    return values[:count]
+
+
 def window(audio, start):
     y = np.zeros(30 * RATE, dtype=np.float32)
     samples = audio[start * RATE : (start + 30) * RATE]
@@ -208,7 +224,7 @@ def stitch(duration, predict):
                 continue
             if key in last:
                 prior = last[key]
-                if prior[0] < start and at - prior[0] < 0.05:
+                if at == prior[0] or (prior[0] < start and at - prior[0] < 0.05):
                     continue
                 prior[3] = min(prior[3], at)
             note = [at, key, max(1, v), min(duration, base + end)]
@@ -223,12 +239,45 @@ def stitch(duration, predict):
     return notes, pedal[: math.ceil(duration * 100)]
 
 
+def save_models(job, result):
+    model_tracks(result, result["duration"])
+    temp = job / "models.tmp"
+    temp.write_text(json.dumps(result))
+    temp.replace(job / "models.json")
+
+
+def reuse_models(job, source, provenance):
+    for path in sorted(job.parent.glob("[0-9]*/models.json"), reverse=True):
+        try:
+            result = read(
+                path.parent, "models.json", source["sha256"], source["duration"]
+            )
+            if result.get("models") != provenance:
+                continue
+            save_models(job, result | {"job": job.name})
+        except (
+            ValueError,
+            KeyError,
+            TypeError,
+            RecursionError,
+            OverflowError,
+            OSError,
+        ):
+            continue
+        return True
+    return False
+
+
 @torch.inference_mode()
 def generate(job: Path):
     source = json.loads((job / "original.json").read_bytes())
     recording = job.parent / "recording.mp4"
     if digest(recording) != source["sha256"] or job.name != source["job"]:
         raise ValueError("Recording or job mismatch")
+    provenance = {"aria": ARIA, "fang": FANG, "helper": digest(Path(__file__))}
+    if reuse_models(job, source, provenance):
+        print("Reused validated Aria and Fang tracks.")
+        return
     audio = asyncio.run(media.decode(recording))
     duration = source["duration"]
     if abs(len(audio) / RATE - duration) > 0.05:
@@ -245,12 +294,7 @@ def generate(job: Path):
         fang.load_state_dict(
             torch.load(checkpoint, weights_only=True, map_location="cpu")["model"]
         )
-        depths = np.concatenate(
-            [
-                fang_window(fang, window(audio, start))
-                for start in range(0, math.ceil(duration), 30)
-            ]
-        )
+        depths = fang_track(fang, audio, duration)
         amt = import_module("amt.inference.model")
         tok = import_module("amt.tokenizer").AmtTokenizer()
         cfg = import_module("amt.config").load_model_config("medium-double")
@@ -267,12 +311,10 @@ def generate(job: Path):
     result = source | {
         "notes": notes,
         "pedal": pedal,
-        "fang": depths[: len(pedal)].tolist(),
-        "models": {"aria": ARIA, "fang": FANG, "helper": digest(Path(__file__))},
+        "fang": depths,
+        "models": provenance,
     }
-    temp = job / "models.tmp"
-    temp.write_text(json.dumps(result))
-    temp.replace(job / "models.json")
+    save_models(job, result)
 
 
 if __name__ == "__main__":
