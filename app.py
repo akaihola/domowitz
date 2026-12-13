@@ -4,7 +4,6 @@ import asyncio
 import math
 import secrets
 import signal
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from pathlib import Path
@@ -12,6 +11,7 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 import media
+from recordings import Recordings
 from score import PART, RATE, load_model, transcribe
 from transport import Playback, Score
 
@@ -53,9 +53,9 @@ async def cancel(task: asyncio.Task | None) -> None:
 
 
 class Session:
-    def __init__(self, ws: web.WebSocketResponse):
+    def __init__(self, ws: web.WebSocketResponse, score: Score):
         self.ws = ws
-        self.score = Score()
+        self.score = score
         self.player: Playback | None = None
         self.task: asyncio.Task | None = None
 
@@ -103,6 +103,7 @@ class Server:
         self.model = model
         self.active: web.WebSocketResponse | None = None
         self.files: dict[str, Path] = {}
+        self.recordings = Recordings()
 
     async def video(self, request: web.Request):
         path = self.files.get(request.path)
@@ -111,12 +112,24 @@ class Server:
         return web.FileResponse(path)
 
     async def prepare(self, session: Session, identifier: str, path: Path) -> None:
-        await media.download(identifier, path)
+        if not path.is_file():
+            await media.download(identifier, path)
         url = "/media/" + secrets.token_hex(16)
         self.files[url] = path
         await session.ws.send_json({"type": "video", "url": url})
-        audio = await media.decode(path)
         score = session.score
+        if score.duration:
+            total = math.ceil(score.duration / PART)
+            await session.ws.send_json(
+                {"type": "progress", "done": len(score.parts), "total": total}
+            )
+            if len(score.parts) == total:
+                return
+        try:
+            audio = await media.decode(path)
+        except ValueError:
+            path.unlink(missing_ok=True)
+            raise
         score.duration = len(audio) / RATE
         total = math.ceil(score.duration / PART)
         loop = asyncio.get_running_loop()
@@ -153,22 +166,21 @@ class Server:
             await ws.close()
             return ws
         self.active = ws
-        session = Session(ws)
         try:
-            with tempfile.TemporaryDirectory(prefix="domowitz-") as directory:
-                path = Path(directory) / "performance.mp4"
-                commands = asyncio.create_task(session.commands())
-                prepare = asyncio.create_task(self.prepare(session, identifier, path))
-                try:
-                    done, _ = await asyncio.wait(
-                        [commands, prepare], return_when=asyncio.FIRST_COMPLETED
-                    )
-                    if prepare in done:
-                        await prepare
-                    await commands
-                finally:
-                    await cancel(commands)
-                    await cancel(prepare)
+            path, score = self.recordings.select(identifier)
+            session = Session(ws, score)
+            commands = asyncio.create_task(session.commands())
+            prepare = asyncio.create_task(self.prepare(session, identifier, path))
+            try:
+                done, _ = await asyncio.wait(
+                    [commands, prepare], return_when=asyncio.FIRST_COMPLETED
+                )
+                if prepare in done:
+                    await prepare
+                await commands
+            finally:
+                await cancel(commands)
+                await cancel(prepare)
         except (ValueError, OSError, TimeoutError, KeyError) as exc:
             if not ws.closed:
                 await ws.send_json(

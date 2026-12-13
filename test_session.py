@@ -1,5 +1,7 @@
 """Drive the real WebSocket and USB writer against a regular temporary file."""
 
+import os
+
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 
@@ -70,6 +72,7 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, stop):
     async def run():
         with ThreadPoolExecutor(max_workers=1) as pool:
             server = app.Server(pool, None)
+            server.recordings = app.Recordings(tmp_path / "cache")
             async with TestClient(TestServer(app.application(server))) as client:
                 await asyncio.wait_for(check(client), timeout=5)
         assert server.active is None
@@ -80,3 +83,70 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, stop):
         b"\xb0@\x7f\x90<\x24"  # Sustain and strike at half velocity
         b"\xb0@\0\xb0B\0\xb0C\0\x80<\0\xb0{\0"
     )
+
+
+def test_revisit_resumes_then_reuses_finished_recording(monkeypatch, tmp_path):
+    windows = []
+    downloads = []
+    decodes = []
+
+    async def fetch(identifier, path):
+        downloads.append(identifier)
+        await download(identifier, path)
+
+    async def audio(path):
+        decodes.append(path)
+        return np.zeros(9 * RATE)
+
+    def convert(_model, _audio, index):
+        windows.append(index)
+        return Part([], bytes(500))
+
+    monkeypatch.setattr("app.media.download", fetch)
+    monkeypatch.setattr("app.media.decode", audio)
+    monkeypatch.setattr("app.transcribe", convert)
+
+    class Socket:
+        def __init__(self):
+            self.messages = []
+
+        async def send_json(self, message):
+            self.messages.append(message)
+            if message.get("done") == 1 and len(decodes) == 1 and len(downloads) == 1:
+                raise asyncio.CancelledError
+
+    async def visit(server, identifier):
+        path, score = server.recordings.select(identifier)
+        socket = Socket()
+        await server.prepare(app.Session(socket, score), identifier, path)
+        return [msg["done"] for msg in socket.messages if msg["type"] == "progress"]
+
+    async def check():
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            server = app.Server(pool, None)
+            server.recordings = app.Recordings(tmp_path)
+            with pytest.raises(asyncio.CancelledError):
+                await visit(server, "aaaaaaaaaaa")
+            assert await visit(server, "bbbbbbbbbbb") == [1, 2]
+            assert await visit(server, "aaaaaaaaaaa") == [1, 2]
+            assert await visit(server, "aaaaaaaaaaa") == [2]
+
+    asyncio.run(check())
+    assert downloads == ["aaaaaaaaaaa", "bbbbbbbbbbb"]
+    assert len(decodes) == 3
+    assert windows == [0, 0, 1, 1]
+
+
+def test_cache_evicts_old_files_and_scores(tmp_path):
+    cache = app.Recordings(tmp_path, limit=2)
+    first, _ = cache.select("aaaaaaaaaaa")
+    first.touch()
+    second, _ = cache.select("bbbbbbbbbbb")
+    partial = second.with_suffix(".mp4.part")
+    partial.touch()
+    os.utime(partial, (1, 1))
+    cache.select("aaaaaaaaaaa")
+    cache.select("ccccccccccc")
+    assert first.is_file()
+    assert not partial.exists()
+    assert "bbbbbbbbbbb" not in cache.scores
