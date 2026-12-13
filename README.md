@@ -11,6 +11,7 @@ uv run python app.py
 ```
 
 Open [Domowitz][player] in Chromium on the same computer. Keep the terminal open. Ctrl+C stops the server.
+If a temporary user service already runs Domowitz, skip startup. Stop that service with `systemctl --user stop domowitz`.
 The first launch installs dependencies and downloads [Kong’s piano model][model] (164 MiB).
 Use uv, Python 3.13, yt-dlp, Node and FFmpeg on x86-64 Linux.
 
@@ -55,6 +56,8 @@ On that port, reset pedals 64, 66 and 67 and send All Notes Off on channel 1.
 ## Development
 
 Run `uv run pytest` for offline tests. They use a temporary file in place of a USB device.
+With the server running and no recording selected, run `./check_player.py` for the [Chromium test][smoke].
+It downloads the suggested recording and runs muted with silent MIDI output.
 See [agent notes][agents] for project conventions.
 
 ## Planning
@@ -88,3 +91,4 @@ echo /.agents/vendor/mattpocock-skills >> .git/info/exclude
 [player]: http://127.0.0.1:18764/
 [model]: https://zenodo.org/records/4034264
 [agents]: AGENTS.md?f
+[smoke]: check_player.py?f
