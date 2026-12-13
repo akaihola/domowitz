@@ -40,6 +40,7 @@ class Piano:
         self.send = send
         self.held: dict[int, float] = {}
         self.pedal = False
+        self.depth = 0
         self.sustained = False
         self.min_lift = 0.0
         self.repedal_at = 0.0
@@ -60,9 +61,15 @@ class Piano:
             if self.cursor is None:
                 self.cursor = bisect_left(part.notes, self.start, key=lambda n: n.at)
             frame = min(99, int((until - self.index) * 100))
-            down = bool(part.sustain[frame]) and until >= self.repedal_at
+            depth = part.controller(frame) if until >= self.repedal_at else 0
+            down = depth >= 64
+            # Suppress small depth fluctuations, preserving crossings and endpoints.
+            if depth != self.depth and (
+                down != self.pedal or depth in (0, 127) or abs(depth - self.depth) >= 3
+            ):
+                self.send(bytes([0xB0, 64, depth]))
+                self.depth = depth
             if down != self.pedal:
-                self.send(bytes([0xB0, 64, 127 if down else 0]))
                 self.pedal = down
                 if not down:
                     self.sustained = False

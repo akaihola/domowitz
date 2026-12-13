@@ -106,3 +106,19 @@ def test_optional_pedal_lift_spans_parts_without_extending_held_keys():
             assert piano.sounding
         piano.release()
         assert sent[-4] == b"\xb0@\0"
+
+
+def test_half_pedal_seek_crossing_and_release():
+    sent = []
+    piano = Piano(sent.append, 0.1)
+    depths = bytes([0] * 10 + [77, 78, 64, 63, 62, 0] + [0] * 84)
+    part = Part([Strike(0.1, 60, 55, 0.105)], bytes(100), depths)
+    for t in (0.101, 0.111, 0.121):
+        piano.advance({0: part}, t, 1)
+    assert piano.sounding
+    for t in (0.131, 0.141, 0.151):
+        piano.advance({0: part}, t, 1)
+    assert not piano.sounding
+    assert [v[2] for v in sent if v[0] == 0xB0] == [77, 64, 63, 0]
+    piano.release()
+    assert sent[-4] == b"\xb0@\0"

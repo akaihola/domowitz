@@ -52,6 +52,13 @@ class Part:
     notes: list[Strike]
     # One predicted sustain state per 10 ms, including the state at a seek.
     sustain: bytes
+    # Optional raw CC64. Existing archive bytes encode only up (0) or down (1).
+    depth: bytes | None = None
+
+    def controller(self, frame: int) -> int:
+        if self.depth is not None:
+            return self.depth[frame]
+        return 127 if self.sustain[frame] else 0
 
 
 def extract(result: dict, start: int, margin: float) -> Part:
