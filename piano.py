@@ -1,0 +1,108 @@
+"""One channel on the USB ENSPIRE, or the same player with a silent sink."""
+
+import os
+from bisect import bisect_left
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from score import PART, Part
+
+
+def piano_device(cards: Path = Path("/proc/asound")) -> Path:
+    # Match the USB vendor and product IDs because card numbers change on reconnect.
+    matches = [
+        path.parent.name.removeprefix("card")
+        for path in cards.glob("card[0-9]*/usbid")
+        if path.read_text().strip().lower() == "0499:2003"
+    ]
+    if len(matches) != 1:
+        message = f"Expected one USB ENSPIRE, found {len(matches)}. Check USB TO HOST."
+        raise OSError(message)
+    return Path("/dev/snd") / f"midiC{matches[0]}D0"
+
+
+def write_message(fd: int, data: bytes) -> None:
+    while data:
+        written = os.write(fd, data)
+        if not written:
+            message = "MIDI output stopped accepting data"
+            raise OSError(message)
+        data = data[written:]
+
+
+class Piano:
+    def __init__(self, send: Callable[[bytes], None], start: float):
+        self.send = send
+        self.held: dict[int, float] = {}
+        self.pedal = False
+        self.strikes = 0
+        self.start = start
+        self.index = int(start // PART)
+        self.cursor = None
+
+    def advance(self, parts: dict[int, Part], until: float, velocity: float) -> None:
+        """Send each attack once, even if a clock correction goes slightly back."""
+        while self.index <= int(until // PART):
+            part = parts[self.index]
+            if self.cursor is None:
+                self.cursor = bisect_left(part.notes, self.start, key=lambda n: n.at)
+            frame = min(499, int((until - self.index * PART) * 100))
+            down = bool(part.sustain[frame])
+            if down != self.pedal:
+                self.send(bytes([0xB0, 64, 127 if down else 0]))
+                self.pedal = down
+            while self.cursor < len(part.notes):
+                note = part.notes[self.cursor]
+                if note.at > until:
+                    break
+                self.cursor += 1
+                if note.key in self.held:
+                    self.send(bytes([0x80, note.key, 0]))
+                self.held[note.key] = note.end
+                force = max(1, min(127, round(note.velocity * velocity)))
+                self.send(bytes([0x90, note.key, force]))
+                self.strikes += 1
+            if until < (self.index + 1) * PART:
+                break
+            self.index += 1
+            self.cursor = None
+        for key, end in list(self.held.items()):
+            if end <= until:
+                self.send(bytes([0x80, key, 0]))
+                del self.held[key]
+
+    def release(self) -> None:
+        messages = [bytes([0xB0, cc, 0]) for cc in (64, 66, 67)]
+        messages.extend(bytes([0x80, key, 0]) for key in self.held)
+        messages.append(bytes([0xB0, 123, 0]))
+        failure = None
+        for message in messages:
+            try:
+                self.send(message)
+            except OSError as exc:
+                failure = exc
+        if failure:
+            message = f"Could not release all keys and pedals: {failure}"
+            raise OSError(message) from failure
+        self.held.clear()
+        self.pedal = False
+
+
+@contextmanager
+def output(usb: bool, start: float) -> Iterator[Piano]:
+    fd = os.open(piano_device(), os.O_WRONLY | os.O_NONBLOCK) if usb else None
+
+    def send(data: bytes) -> None:
+        if fd is not None:
+            write_message(fd, data)
+
+    piano = Piano(send, start)
+    try:
+        yield piano
+    finally:
+        try:
+            piano.release()
+        finally:
+            if fd is not None:
+                os.close(fd)
