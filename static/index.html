@@ -80,9 +80,26 @@
           <label>Velocity <output id="force" for="velocity">0.60×</output>
             <input id="velocity" type="range" min="0.1" max="1.5" step="0.05" value="0.6">
           </label>
-          <label>Piano delay (ms)
+          <label><span><span class="wide">Piano </span>delay (ms)</span>
             <input id="delay" type="number" min="0" max="1000" step="1" value="500" required>
           </label>
+          <label class="volume" title="Changes the Bösendorfer master volume over the local network">Piano volume <output id="level" for="volume">—</output>
+            <input id="volume" aria-label="USB Bösendorfer master volume" type="range" min="0" max="100" step="1" disabled>
+          </label>
+          <div class="instrument">
+            <span id="modeLabel">Piano mode</span>
+            <div class="row choices" id="mode" role="group" aria-labelledby="modeLabel">
+              <button value="quiet" disabled aria-pressed="false">Quiet</button>
+              <button value="acoustic" disabled aria-pressed="false" title="Hammers will strike the strings">Acoustic</button>
+            </div>
+          </div>
+          <label id="liftLabel" hidden title="Minimum time the sustain pedal stays up. Zero keeps the original timing."><span><span class="wide">Min. </span>lift (ms)</span>
+            <input id="lift" aria-label="Minimum USB pedal lift (ms)" type="number" min="0" max="300" step="10" value="0" required>
+          </label>
+        </div>
+        <div class="row pianoNotice" id="pianoNotice" hidden>
+          <span id="pianoMessage" role="status"></span>
+          <button id="refreshPiano">Check piano</button>
         </div>
         <div class="row revision">
           <button id="enhance" disabled>Enhance with score</button>

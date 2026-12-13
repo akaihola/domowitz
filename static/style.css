@@ -71,11 +71,29 @@ video { position: absolute; width: 100%; height: 100%; display: block }
 .choices span { margin-right: 6px }
 .choices button { flex: 1; white-space: nowrap; padding: 6px 10px }
 .choices button[aria-pressed=true] { border-color: var(--wine); background: #f3e5dc; color: var(--wine); box-shadow: inset 0 0 0 1px }
-.settings { margin-top: 9px; flex-wrap: wrap; justify-content: start; gap: 24px }
-.settings label:first-child { flex: 1 }
+.settings { margin-top: 9px; flex-wrap: wrap; justify-content: start; gap: 10px 12px }
+.settings label:first-child { flex: 1 1 125px }
+.settings .volume { flex: 1.25 1 180px }
 .settings label { display: grid; align-items: center; grid-template-columns: auto auto; gap: 6px; font-weight: 550 }
 .settings input { grid-column: 1/-1; width: 100%; min-height: 40px; color: var(--ink) }
-#delay { width: 108px }
+.settings label:has(input[type=number]) { grid-template-columns: auto }
+.settings label:has(input[type=range]) { min-width: 0 }
+#delay { width: min(100%, 108px) }
+#lift { width: 88px }
+#mode { gap: 4px; margin-top: 6px }
+#mode button { min-height: 40px; font-size: .84rem; padding: 6px 9px }
+.instrument { font-weight: 550 }
+@media (min-width: 821px) and (max-width: 1250px) {
+  .settings { gap: 8px; font-size: .79rem }
+  .settings .wide { display: none }
+  .settings label:first-child { flex-basis: 110px }
+  .settings .volume { flex-basis: 155px }
+  .settings label span::first-letter { text-transform: uppercase }
+  #delay, #lift { width: 80px }
+}
+.pianoNotice { font-size: .84rem; color: var(--wine); margin-top: 6px; justify-content: start }
+#refreshPiano { font-size: .8rem; min-height: 32px; padding: 4px 8px }
+#pianoNotice[hidden], #liftLabel[hidden] { display: none }
 .revision { flex-wrap: wrap; justify-content: start; font-size: .84rem; color: var(--muted); margin-top: 12px }
 .revision a { color: var(--wine) }
 #version { margin: 0 }

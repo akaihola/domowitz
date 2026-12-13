@@ -12,6 +12,34 @@ from textwrap import dedent
 from playwright.sync_api import sync_playwright
 
 
+def check_instrument(page):
+    # The browser must never send a test write to the real instrument.
+    state = {"volume": 50, "mode": "acoustic", "idle": True}
+    writes = []
+
+    def settings(route):
+        if route.request.method == "POST":
+            change = route.request.post_data_json
+            writes.append(change)
+            state.update(change)
+        route.fulfill(json=state)
+
+    page.route("**/piano", settings)
+    page.goto("http://127.0.0.1:18764/")
+    page.wait_for_selector('#mode button[value="acoustic"][aria-pressed=true]')
+    assert not writes
+    assert page.locator("#volume").input_value() == "50"
+    page.click('#mode button[value="quiet"]')
+    page.wait_for_selector('#mode button[value="quiet"][aria-pressed=true]')
+    page.locator("#volume").press("ArrowRight")
+    page.wait_for_function(
+        'document.querySelector("#level").value === "51/100" && !checkingPiano'
+    )
+    assert writes == [{"mode": "quiet"}, {"volume": 51}]
+    assert page.locator("#velocity").input_value() == "0.6"
+    assert page.locator("#lift").is_hidden()
+
+
 def main() -> None:
     starts = []
 
@@ -46,7 +74,7 @@ def main() -> None:
             route.fulfill(json=[entry] if entry else [])
 
         page.route("**/library", library)
-        page.goto("http://127.0.0.1:18764/")
+        check_instrument(page)
         page.locator("#results button").first.click()
         page.evaluate(
             "navigator.clipboard.writeText = async url => { window.copied = url; }"
@@ -233,8 +261,12 @@ def main() -> None:
         page.wait_for_function("video.currentTime >= 10 && !video.seeking")
         assert page.evaluate("video.paused")
         assert not any(c["type"] == "play" for c in commands)
+        page.fill("#lift", "150")
         page.click("#play")
         page.get_by_text("USB · 7 notes").wait_for()
+        assert next(c for c in commands if c["type"] == "play")["lift"] == 150
+        assert page.locator("#mode button:disabled").count() == 2
+        assert page.locator("#volume").is_enabled()
         # The simulated instrument runs ahead of the paused video.
         assert page.evaluate(
             dedent("""\
