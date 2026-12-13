@@ -151,12 +151,16 @@ The [worker][worker] uses an isolated environment, lower scheduling priority and
 Its first run caches about 595 MiB of verified downloads under `.cache/comparison/`.
 It decodes the same video as the player. Aria reads overlapping 30-second windows with 20 seconds of attacks each.
 Fang normalizes each 30-second block separately. Its window centers fall six 10 ms frames after the start.
-Silent padding fills the final block. A dense window exceeding Aria’s token limit fails the job.
+Only Aria receives silent padding. Long Aria notes can end at a window boundary.
+Fang holds its last estimate across tails shorter than one 128 ms analysis window.
+A dense window exceeding Aria’s token limit fails the job.
 
 Each job saves the original notes and pedal, model outputs and reviewed edits under `.cache/enhancements/`.
 Keep that directory to reopen comparisons after restarting. Retries reuse one recording copy per video hash.
 A previous settled score remains selectable while a new thread runs.
-Invalid results never replace the original. Check the T3 thread before retrying.
+A missing or invalid Astra edit leaves the validated model versions available after settlement.
+Retries reuse validated model tracks for the same recording, model weights and worker revision.
+Check the T3 thread before retrying.
 
 </details>
 

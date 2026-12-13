@@ -142,23 +142,21 @@ def earlier_releases(kong, aria, kp, ap):
     return revised
 
 
+def model_tracks(models, duration):
+    return (
+        checked_notes(models["notes"], duration),
+        pedal(models["pedal"], duration),
+        pedal(models["fang"], duration, continuous=True),
+    )
+
+
 def comparison(job, digest, duration):
     original = read(job, "original.json", digest, duration)
-    models = read(job, "models.json", digest, duration)
-    review = read(job, "review.json", digest, duration)
-    if (
-        original["format"] != 2
-        or not isinstance(review["summary"], str)
-        or not 1 <= len(review["summary"].strip()) <= 1000
-    ):
+    if original["format"] != 2:
         raise ValueError(INVALID)
     kong = checked_notes(original["notes"], duration)
-    aria = checked_notes(models["notes"], duration)
-    edited = checked_notes(review["notes"], duration)
     kp = pedal(original["pedal"], duration)
-    ap = pedal(models["pedal"], duration)
-    fp = pedal(models["fang"], duration, continuous=True)
-    mixed = bytes(f if k or a else 0 for k, a, f in zip(kp, ap, fp, strict=True))
+    aria, ap, fp = model_tracks(read(job, "models.json", digest, duration), duration)
     versions = {
         "original": compose(duration, kong, kp),
         "lift": compose(duration, kong, minimum_lift(kp)),
@@ -166,8 +164,23 @@ def comparison(job, digest, duration):
         "aria": compose(duration, aria, ap),
         "kong_fang": compose(duration, kong, fp),
         "aria_fang": compose(duration, aria, fp),
-        "astra": compose(duration, edited, kp),
-        "astra_fang": compose(duration, edited, fp),
-        "blend": compose(duration, edited, mixed),
     }
-    return versions, review["summary"].strip()
+    return versions
+
+
+def add_review(versions, job, digest, duration):
+    review = read(job, "review.json", digest, duration)
+    if (
+        not isinstance(review["summary"], str)
+        or not 1 <= len(review["summary"].strip()) <= 1000
+    ):
+        raise ValueError(INVALID)
+    edited = checked_notes(review["notes"], duration)
+    kp = snapshot(versions["original"])
+    ap = snapshot(versions["aria"])
+    fp = snapshot(versions["kong_fang"])
+    mixed = bytes(f if k or a else 0 for k, a, f in zip(kp, ap, fp, strict=True))
+    versions["astra"] = compose(duration, edited, bytes(kp))
+    versions["astra_fang"] = compose(duration, edited, bytes(fp))
+    versions["blend"] = compose(duration, edited, mixed)
+    return review["summary"].strip()

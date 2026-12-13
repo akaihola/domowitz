@@ -242,3 +242,24 @@ def test_upgrade_keeps_previous_score(job):
     status = request.status(start=True)
     assert "enhanced" in status["versions"]
     assert not status.get("ready")
+
+
+def test_bad_astra_notes_leave_the_model_comparison_playable(job):
+    request = finish_comparison(job)
+    _, _, _, folder, data = job
+    (folder / "review.json").write_text(
+        json.dumps(data | {"summary": "Bad note", "notes": [[0, 60, 128, 1]]})
+    )
+    status = request.status()
+    assert status["canStart"] and status["ready"]
+    assert set(status["versions"]) == {
+        "original",
+        "lift",
+        "releases",
+        "aria",
+        "kong_fang",
+        "aria_fang",
+    }
+    assert not status["review"]
+    (folder / "review.json").write_text(json.dumps(data | {"summary": "Corrected"}))
+    assert request.status(start=True)["review"] == "Corrected"
