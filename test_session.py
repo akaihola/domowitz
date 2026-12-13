@@ -23,8 +23,10 @@ async def decode(_path):
     return np.zeros(3 * RATE)
 
 
-@pytest.mark.kwparametrize(dict(stop=True), dict(stop=False))
-def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, stop):
+@pytest.mark.kwparametrize(
+    dict(action="stop"), dict(action="disconnect"), dict(action="switch")
+)
+def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, action):
     device = tmp_path / "fake-midi"
     device.touch()
     monkeypatch.setattr("piano.piano_device", lambda: device)
@@ -33,7 +35,7 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, stop):
     part = Part([Strike(0, 60, 72, 2)], bytes([1]) * 500)
     monkeypatch.setattr("app.transcribe", lambda *_args: part)
 
-    async def check(client):
+    async def check(client, server):
         assert (await client.get("/")).status == 403
         foreign = {**HEADERS, "Origin": "https://example.com"}
         assert (await client.get(SESSION, headers=foreign)).status == 403
@@ -65,7 +67,26 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, stop):
             }
         )
         assert (await ws.receive_json())["count"] == 1
-        if stop:
+        if action == "switch":
+            job = server.enhancements[url]
+            job.enhanced = app.Score(
+                {0: Part([Strike(0, 60, 75, 2), Strike(0, 63, 71, 2)], bytes(500))},
+                duration=3,
+            )
+            await ws.send_json(
+                {
+                    "type": "play",
+                    "time": 0,
+                    "output": "silent",
+                    "delay": 0.1,
+                    "velocity": 0.5,
+                    "run": 2,
+                    "enhanced": True,
+                }
+            )
+            assert (await ws.receive_json())["count"] == 2
+            assert device.read_bytes().endswith(b"\xb0{\0")
+        if action == "stop":
             await ws.send_json({"type": "stop"})
             while not device.read_bytes().endswith(b"\xb0{\0"):
                 await asyncio.sleep(0.005)
@@ -80,7 +101,7 @@ def test_websocket_owns_output_and_releases(monkeypatch, tmp_path, stop):
             server = app.Server(pool, None)
             server.recordings = app.Recordings(tmp_path / "cache")
             async with TestClient(TestServer(app.application(server))) as client:
-                await asyncio.wait_for(check(client), timeout=5)
+                await asyncio.wait_for(check(client, server), timeout=5)
         assert server.active is None
         assert not server.files
 

@@ -26,6 +26,9 @@ let idleTimer;
 let embed;
 let fallback = false;
 let selection = 0;
+let jobURL;
+let jobTimer;
+let enhanced = false;
 const youtube = "https://www.youtube.com";
 
 function openPreview(item) {
@@ -224,7 +227,7 @@ function whenReady() {
   } else {
     statusLine.textContent = "Preparing piano notes…";
     send("play", {time: video.currentTime, delay: +$("delay").value / 1000,
-                  output});
+                  output, enhanced});
   }
 }
 
@@ -245,11 +248,77 @@ function showTime() {
   $("seek").value = position();
 }
 
+function setVersion(value) {
+  enhanced = value;
+  for (const button of $("version").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String((button.value === "enhanced") === value));
+  }
+}
+
+function resetJob(message) {
+  clearTimeout(jobTimer);
+  jobURL = null;
+  setVersion(false);
+  $("version").hidden = true;
+  $("thread").hidden = true;
+  $("enhance").disabled = true;
+  $("enhance").hidden = false;
+  $("enhance").textContent = "Enhance with score";
+  $("job").textContent = message;
+}
+
+async function checkJob(start = false) {
+  const url = jobURL;
+  if (!url) return;
+  $("enhance").disabled = true;
+  if (start) $("job").textContent = "Starting T3 Code…";
+  try {
+    const response = await fetch(url, {method: start ? "POST" : "GET"});
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (url !== jobURL) return;
+    if (data.link?.startsWith("https://app.t3.codes/threads/")) {
+      $("thread").href = data.link;
+      $("thread").hidden = false;
+    }
+    $("job").textContent = data.message || "";
+    if (data.ready) {
+      $("version").hidden = false;
+      $("enhance").hidden = true;
+      return;
+    }
+    if (data.canStart) {
+      $("enhance").disabled = false;
+      if (data.message) $("enhance").textContent = "Retry enhancement";
+      else $("job").textContent = "Starts a T3 Code thread with GPT-6.3 Astra";
+      return;
+    }
+  } catch {
+    if (url !== jobURL) return;
+    $("job").textContent = "Could not check the thread. Checking again…";
+  }
+  jobTimer = setTimeout(checkJob, 12000);
+}
+
+$("enhance").onclick = () => checkJob(true);
+for (const button of $("version").querySelectorAll("button")) {
+  button.onclick = () => {
+    const next = button.value === "enhanced";
+    if (next === enhanced) return;
+    setVersion(next);
+    if (playing && output !== "preview") begin();
+  };
+}
+
 function receive(data) {
   if (data.run !== undefined && data.run !== run) return;
   switch (data.type) {
     case "video":
       video.src = data.url;
+      break;
+    case "enhancement":
+      jobURL = data.url;
+      checkJob();
       break;
     case "progress":
       $("progress").textContent = data.done === data.total ? "Conversion complete" :
@@ -284,6 +353,7 @@ async function select(item) {
   for (const id of controls) $(id).disabled = true;
   localReady = false;
   setOutput("preview");
+  resetJob("Available after conversion");
   $("title").textContent = item.title;
   $("cover").hidden = false;
   $("hint").textContent = "Preparing local playback…";
@@ -314,6 +384,7 @@ async function select(item) {
   ws.onclose = () => {
     if (ws !== socket) return;
     localReady = false;
+    resetJob("Reconnect to check score guidance");
     fallback = false;
     pause(error || "Disconnected. Select the recording again.");
     $("hint").textContent = "Recording unavailable";
