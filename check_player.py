@@ -21,6 +21,11 @@ def check_instrument(page):
         if route.request.method == "POST":
             change = route.request.post_data_json
             writes.append(change)
+            if change.get("mode") == "acoustic":
+                route.fulfill(
+                    status=409, body="Pause USB playback and wait one second."
+                )
+                return
             state.update(change)
         route.fulfill(json=state)
 
@@ -33,11 +38,20 @@ def check_instrument(page):
     page.wait_for_selector('#mode button[value="quiet"][aria-pressed=true]')
     page.locator("#volume").press("ArrowRight")
     page.wait_for_function(
-        'document.querySelector("#level").value === "51/100" && !checkingPiano'
+        'document.querySelector("#level").value === "51/100" && !writingPiano'
     )
     assert writes == [{"mode": "quiet"}, {"volume": 51}]
     assert page.locator("#velocity").input_value() == "0.6"
     assert page.locator("#lift").is_hidden()
+    page.click('#mode button[value="acoustic"]')
+    page.get_by_text("Pause USB playback and wait one second.").wait_for()
+    assert page.locator("#volume").is_enabled()
+    assert (
+        page.locator('#mode button[value="quiet"]').get_attribute("aria-pressed")
+        == "true"
+    )
+    page.click("#refreshPiano")
+    page.locator("#pianoNotice").wait_for(state="hidden")
 
 
 def main() -> None:

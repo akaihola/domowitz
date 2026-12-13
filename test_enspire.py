@@ -29,6 +29,8 @@ def test_piano_controls(monkeypatch):
     async def device(request):
         calls.append(request.path_qs)
         if request.path == "/getSysInfo.php":
+            if identity["id"] == "redirect":
+                raise web.HTTPFound("/setVol.php?main=99")
             return web.json_response(identity)
         if request.path == "/master.json":
             return web.json_response(state)
@@ -62,6 +64,9 @@ def test_piano_controls(monkeypatch):
                 await client.post("/piano", headers=headers, json={"volume": 100})
             ).status == 403
         assert len(calls) == 2
+        identity["id"] = "redirect"
+        assert (await post({"volume": 60})).status == 502
+        assert calls[-1] == "/getSysInfo.php"
         identity["id"] = "another piano"
         assert (await post({"volume": 60})).status == 502
         identity["id"] = enspire.DEVICE

@@ -202,47 +202,60 @@ function showControls() {
 
 // These controls change the physical piano, independently of the MIDI output.
 let instrument;
-let checkingPiano = false;
+let writingPiano = false;
+let pianoRequest = 0;
 const modeButtons = $("mode").querySelectorAll("button");
 
 function pianoButtons() {
   const active = playing && output === "usb";
-  $("volume").disabled = checkingPiano || !instrument;
+  $("volume").disabled = writingPiano || !instrument;
   for (const button of modeButtons) {
-    button.disabled = checkingPiano || active || !instrument?.idle;
+    button.disabled = writingPiano || active || !instrument?.idle;
     button.setAttribute("aria-pressed", String(button.value === instrument?.mode));
   }
   $("modeLabel").textContent = active ? "Piano mode · pause" : "Piano mode";
 }
 
 async function pianoSettings(change) {
-  if (checkingPiano) return;
-  checkingPiano = true;
+  if (writingPiano) return;
+  const request = ++pianoRequest;
+  writingPiano = Boolean(change);
   pianoButtons();
   $("pianoNotice").hidden = true;
   try {
     const response = await fetch("/piano", change && {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(change)
     });
-    if (!response.ok) {
-      const reason = response.status === 409 ? await response.text() : "Cannot confirm Bösendorfer settings.";
-      throw new Error(reason);
-    }
-    instrument = await response.json();
-    $("volume").value = instrument.volume;
-    $("level").value = instrument.volume + "/100";
-    if (!instrument.idle) {
-      $("pianoMessage").textContent = "Stop the piano’s own player before changing mode.";
+    if (response.status === 409) {
+      const reason = await response.text();
+      if (request !== pianoRequest) return;
+      if (!change) instrument = null;
+      $("pianoMessage").textContent = reason;
       $("pianoNotice").hidden = false;
+    } else {
+      if (!response.ok) throw new Error();
+      const state = await response.json();
+      if (request !== pianoRequest) return;
+      instrument = state;
+      if (!instrument.idle) {
+        $("pianoMessage").textContent = "Stop the piano’s own player before changing mode.";
+        $("pianoNotice").hidden = false;
+      }
     }
-  } catch (error) {
+  } catch {
+    if (request !== pianoRequest) return;
     instrument = null;
-    $("level").value = "—";
-    $("pianoMessage").textContent = error.message;
+    $("pianoMessage").textContent = "Cannot confirm Bösendorfer settings.";
     $("pianoNotice").hidden = false;
   } finally {
-    checkingPiano = false;
-    pianoButtons();
+    if (request === pianoRequest) {
+      writingPiano = false;
+      if (!$("volume").matches(":active")) {
+        if (instrument) $("volume").value = instrument.volume;
+        $("level").value = instrument ? instrument.volume + "/100" : "—";
+      }
+      pianoButtons();
+    }
   }
 }
 
