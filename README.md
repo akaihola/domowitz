@@ -11,6 +11,7 @@ uv run python app.py
 ```
 
 Open [Domowitz][player] in Chromium on the same computer. Keep the terminal open. Ctrl+C stops the server.
+The address `http://localhost:18764/` redirects to the same player.
 If a temporary user service already runs Domowitz, skip startup. Stop that service with `systemctl --user stop domowitz`.
 The first launch installs dependencies and downloads [Kong’s piano model][model] (164 MiB).
 Use uv, Python 3.13, yt-dlp, Node and FFmpeg on x86-64 Linux.

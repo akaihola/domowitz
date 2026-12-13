@@ -15,6 +15,29 @@ SESSION = "/session/bVBvn7Ql9NY"
 HEADERS = {"Host": app.ORIGIN.split("//")[1], "Origin": app.ORIGIN}
 
 
+def test_localhost_redirects_only_the_player_page():
+    async def check(worker):
+        server = app.Server(worker, None)
+        async with TestClient(TestServer(app.application(server))) as client:
+            local = {"Host": "localhost:18764"}
+            response = await client.get(
+                "/?test=1", headers=local, allow_redirects=False
+            )
+            assert response.status == 307
+            assert response.headers["Location"] == app.ORIGIN + "/?test=1"
+            assert (await client.get("/", headers=HEADERS)).status == 200
+            assert (await client.post("/library", headers=local)).status == 403
+            assert (await client.get(SESSION, headers=local)).status == 403
+            for host in ("localhost", "localhost:18765", "127.0.0.1.example:18764"):
+                response = await client.get(
+                    "/", headers={"Host": host}, allow_redirects=False
+                )
+                assert response.status == 403
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        asyncio.run(check(pool))
+
+
 async def download(_identifier, path):
     path.write_bytes(b"sample")
 

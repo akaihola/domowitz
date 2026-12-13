@@ -32,6 +32,13 @@ STATIC = Path(__file__).parent / "static"
 
 @web.middleware
 async def local_only(request: web.Request, handler):
+    # Keep one origin for browser storage, API requests and the playback socket.
+    if (
+        request.host == f"localhost:{PORT}"
+        and request.method in {"GET", "HEAD"}
+        and request.path == "/"
+    ):
+        raise web.HTTPTemporaryRedirect(ORIGIN + request.path_qs)
     if request.host != f"{HOST}:{PORT}":
         raise web.HTTPForbidden()
     if request.headers.get("Origin", ORIGIN) != ORIGIN:
