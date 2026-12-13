@@ -8,6 +8,7 @@ If accents sound right while soft strikes still vanish, measure the quiet end se
 ## What the master volume does
 
 [Yamaha’s controller manual][volume] says the main slider controls both piano and speakers.
+Piano voice balance has a separate default mark of 100/127.
 Static analysis of ENSPIRE firmware shows two distinct calculations.
 
 **Main volume.** For a displayed integer `M` from 0 to 100, the controller sends the piano processor
@@ -25,7 +26,7 @@ It uses channel volume (CC7), expression (CC11) and MIDI master volume (`V`).
 Each division below rounds down.
 
 ```text
-A = ((CC7 × CC11) div 127 × V) div 127
+A = (((CC7 × CC11) div 127) × V) div 127
 velocity_out = clamp((velocity_in × A) div 100, 1, 127)
 ```
 
