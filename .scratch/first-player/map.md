@@ -18,7 +18,7 @@ Release held notes and pedals whenever playback breaks.
 ## Decisions so far
 
 - [Can the CPU transcribe ahead of playback?][audio] Yes in the CPU trial. Use overlapping windows.
-- [How can preview and transcription share a timeline?][video] Use the same temporary MP4.
+- [How can preview and transcription share a timeline?][video] Preview immediately, then use one cached MP4 for synchronized playback.
 - [Who controls the piano clock and releases?][clock] The server follows video time.
 
 ## Not yet specified

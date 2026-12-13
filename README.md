@@ -15,12 +15,31 @@ If a temporary user service already runs Domowitz, skip startup. Stop that servi
 The first launch installs dependencies and downloads [Kong’s piano model][model] (164 MiB).
 Use uv, Python 3.13, yt-dlp, Node and FFmpeg on x86-64 Linux.
 
-1. Choose Horowitz, search YouTube, or paste a YouTube link and select its result.
-2. **Preview audio** plays the video with sound. **Play silently** runs the MIDI player without touching USB.
+1. Choose Horowitz, search YouTube, or paste a YouTube link. Selecting a result immediately opens its YouTube player.
+2. **Preview audio** plays the local copy. **Play silently** runs the MIDI player without touching USB.
 3. Seek with the slider or jump ten seconds either way. Move the pointer to reveal fullscreen controls.
 
-Selecting a recording starts a temporary download and conversion. Use recordings you have permission to download.
-Playback can begin before conversion finishes. Skipping ahead prioritizes the new position.
+YouTube may require a click to start. If YouTube reports an embed error, Domowitz tries the local preview.
+Conversion starts during preview. Use recordings you have permission to download.
+Local playback starts at the beginning unless you seek first. Skipping ahead prioritizes the new position.
+
+## Play through your computer’s speakers
+
+Select **Pianoteq · local** under Output, then **Play Pianoteq**.
+Domowitz mutes the video and sends the same notes and pedals to Pianoteq.
+The software delay starts at zero. Adjust it separately from the USB delay.
+
+<details>
+<summary>Pianoteq setup</summary>
+
+Domowitz uses a separate headless Pianoteq 8 process with a private copy of your settings.
+It disables physical MIDI inputs and recording history in that copy.
+The local control port closes when you change recordings or leave the page.
+
+Set `PIANOTEQ` to the executable path if needed.
+Otherwise Domowitz tries `.cache/pianoteq/bin/Pianoteq 8`, then `Pianoteq 8` on your PATH.
+
+</details>
 
 ## Play the Bösendorfer
 
@@ -46,10 +65,12 @@ On that port, reset pedals 64, 66 and 67 and send All Notes Off on channel 1.
   Audio cannot reveal precise dynamics or pedal depth. Long holds may end early near window edges.
 - A seek releases all held notes and pedals, then restores estimated sustain and starts at the next attack.
   Video waits through the piano delay on every restart. USB timing still needs a listening test.
-- Each selection needs a combined MP4, usually 360p, under 30 minutes and 300 MB.
-  Long downloads delay preview. A missing format or a YouTube restriction can prevent playback.
-- Closing the player or changing selections drops the temporary media and notes.
-  The verified model stays in the ignored project cache.
+- Local playback needs a combined MP4, usually 360p, under 30 minutes and 300 MB.
+  A missing format or YouTube restriction can prevent conversion. You can still try the embed.
+- Domowitz keeps eight recent downloads in `.cache/recordings/` across server restarts.
+  Stop the server before clearing that directory. Leave the model and Pianoteq link in `.cache/` intact.
+- Converted sections stay in memory until eviction or server shutdown.
+  Returning to a recording resumes conversion. Only an unfinished five-second section may need repeating.
 
 </details>
 

@@ -10,8 +10,10 @@
 
 Run `uv run python app.py`. Run `uv run pytest` without hardware.
 The [first player map](.scratch/first-player/map.md?f) links the decisions.
-[Media](media.py?f) feeds the same file to the browser and FFmpeg.
+YouTube previews immediately. [Cached recordings](recordings.py?f) give local playback and [FFmpeg](media.py?f) one timeline.
 [Transcription](score.py?f) produces overlapping windows with one owner per attack.
 [Transport](transport.py?f) follows the [browser clock](static/player.js?f) and leads video by the piano delay.
 Keep [output cleanup](piano.py?f) inside the playback context.
+Keep [Pianoteq](pianoteq.py?f) in a temporary home with private preferences, even for command-line diagnostics.
+During testing, `--no-prefs` overwrote saved settings. Never rely on that flag for isolation.
 Never assume a live device number or change piano settings to compensate for timing.

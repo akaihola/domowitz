@@ -11,7 +11,7 @@ Which YouTube search and video path supports quick starts, audio extraction, ful
 
 ## Answer
 
-Search with yt-dlp. Fetch a temporary combined MP4 on selection, then share it between the browser and FFmpeg.
+Search with yt-dlp. Open the YouTube embed on selection while preparing a cached MP4 for local playback and FFmpeg.
 This avoids timing differences between separate streams. Startup depends on the download and fullscreen quality depends on the available format.
 The test computer fetched the Horowitz sample in 3.33 seconds with Node enabled.
 

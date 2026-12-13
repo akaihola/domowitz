@@ -1,4 +1,4 @@
-"""YouTube search, one temporary video, and audio from that same file."""
+"""YouTube search, one local video, and audio from that same file."""
 
 import asyncio
 import json
